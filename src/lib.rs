@@ -29,6 +29,9 @@
 //! - the context lives in hidden context values, so a job dispatched inside a request carries
 //!   it; add [`restore_team_context`] to a job to check the member again before it runs.
 
+// The manager's async blocks nest deep enough to pass rustc 1.99's default query depth.
+#![recursion_limit = "256"]
+
 use std::future::IntoFuture;
 
 pub mod actions;

@@ -11,8 +11,24 @@ use teams_for_rust_laravel::{
     KeyType, Member, Team, TeamId, TeamsConfig, TeamsError, for_team, invites, run_as, scoped, teams,
 };
 
+/// The database URL for a key type's schema. SQLite gives every test its own in-memory database;
+/// PostgreSQL and MySQL keep migrated copies per database name, so a uuid or ulid schema needs
+/// its own name instead of reusing the bigint copies.
+fn database_for(kind: &str) -> String {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned());
+    if url.starts_with("sqlite") {
+        return url;
+    }
+    let (base, query) = url
+        .split_once('?')
+        .map_or((url.as_str(), None), |(base, query)| (base, Some(query)));
+    let named = format!("{base}_{kind}");
+    query.map_or(named.clone(), |query| format!("{named}?{query}"))
+}
+
 fn uuid_keys() -> Application {
     common::create_with(&[
+        ("DATABASE_URL", &database_for("uuid")),
         ("TEAMS_PRIMARY_KEY_TYPE", "uuid"),
         ("TEAMS_PER_TEAM_ROLES", "true"),
         ("TEAMS_NESTING", "true"),
@@ -21,6 +37,7 @@ fn uuid_keys() -> Application {
 
 fn ulid_keys() -> Application {
     common::create_with(&[
+        ("DATABASE_URL", &database_for("ulid")),
         ("TEAMS_PRIMARY_KEY_TYPE", "ulid"),
         ("TEAMS_PER_TEAM_ROLES", "true"),
         ("TEAMS_NESTING", "true"),
