@@ -229,3 +229,41 @@ async fn racing_requests_leave_one_pending_row(app: Application) -> laravel::Res
     assert_eq!(team.join_requests().count().await?, 1);
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_trashed_team_seats_nobody(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (admin, bob, carol) = (user("admin").await?, user("bob").await?, user("carol").await?);
+    let mut team = acme().await?;
+    let request = for_team(&team).join_requests().open(&reference(&bob)).await?;
+    for_team(&team).members().add(&reference(&carol), "member").await?;
+    let invite = for_team(&team).invites().create("member").await?;
+    team.trash().await?;
+
+    // PHP's `$request->team` is null for a trashed team: nobody is seated, the request stays.
+    let approved = for_team(&team)
+        .join_requests()
+        .approve(&request, &reference(&admin), None)
+        .await;
+    assert!(approved.is_err(), "{approved:?}");
+    assert!(!team.has_member(&reference(&bob)).await?);
+    assert_eq!(
+        JoinRequest::find(request.id).await?.map(|stored| stored.status),
+        Some(JoinRequestStatus::Pending)
+    );
+    assert!(request.load_team().await?.is_none());
+    // The other per-row helpers don't act on a trashed team either.
+    assert!(invite.load_team().await?.is_none());
+    assert!(matches!(
+        invite.revoke().await,
+        Err(TeamsError::InviteTeamMissing { .. })
+    ));
+    let membership = teams_for_rust_laravel::Member::not_trashed()
+        .filter(teams_for_rust_laravel::Member::team_id.eq(team.id.clone()))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert!(membership.load_team().await?.is_none());
+    assert!(!membership.remove_from_team().await?);
+    Ok(())
+}

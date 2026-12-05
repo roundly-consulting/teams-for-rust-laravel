@@ -98,6 +98,7 @@ async fn the_tree_is_walked_both_ways(app: Application) -> laravel::Result<()> {
     .await?;
     assert!(squad.ancestors().await?.is_empty());
     assert_eq!(squad.root().await?.id, squad.id);
+    assert!(squad.parent().await?.is_none(), "a trashed parent is no parent");
     // ...and still closes a cycle.
     let refused = for_team(&company).move_under(&squad).await;
     assert!(matches!(refused, Err(TeamsError::NestingCycle { .. })), "{refused:?}");

@@ -248,14 +248,14 @@ impl Team {
         })
     }
 
-    /// The parent team (a trashed one included), if any.
+    /// The parent team, if any; `None` while it is trashed (PHP's soft-deleting relation).
     ///
     /// # Errors
     ///
     /// When the query fails.
     pub async fn parent(&self) -> Result<Option<Self>, TeamsError> {
         match &self.parent_id {
-            Some(parent) => Ok(Self::find(parent.clone()).await?),
+            Some(parent) => Ok(Self::not_trashed().filter(Self::id.eq(parent.clone())).first().await?),
             None => Ok(None),
         }
     }

@@ -140,13 +140,16 @@ impl Member {
         self.has_started() && !self.is_expired()
     }
 
-    /// The team.
+    /// The team; `None` once it is trashed (PHP's soft-deleting relation).
     ///
     /// # Errors
     ///
     /// When the query fails.
     pub async fn load_team(&self) -> Result<Option<Team>, TeamsError> {
-        Ok(Team::find(self.team_id.clone()).await?)
+        Ok(Team::not_trashed()
+            .filter(Team::id.eq(self.team_id.clone()))
+            .first()
+            .await?)
     }
 
     /// The role, layering per-team overrides over the global roles; `None` for an expired or
