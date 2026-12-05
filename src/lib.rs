@@ -65,6 +65,7 @@ mod schema;
 mod scoping;
 mod settings;
 mod support;
+pub mod testing;
 mod traits;
 
 #[cfg(feature = "permissions")]

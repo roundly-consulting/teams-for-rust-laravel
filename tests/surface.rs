@@ -128,3 +128,29 @@ async fn running_as_a_team_restores_the_context(app: Application) -> laravel::Re
     assert_eq!(teams_for_rust_laravel::context::keys().map(|keys| keys.len()), Some(2));
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn acting_in_team_sets_the_team_and_its_member(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let events = laravel::event::fake();
+    let ada = common::user("ada").await?;
+    let acme = teams_for_rust_laravel::teams()
+        .await?
+        .create_team(teams_for_rust_laravel::data::CreateTeam::new("Acme"))
+        .await?;
+    teams_for_rust_laravel::testing::acting_in_team(&ada, &acme).await?;
+    assert_eq!(teams_for_rust_laravel::context::keys(), Some(vec![acme.id.clone()]));
+    assert_eq!(teams_for_rust_laravel::context::actor(), Some(common::reference(&ada)));
+    assert_eq!(
+        teams_for_rust_laravel::teams()
+            .await?
+            .current()
+            .await?
+            .map(|team| team.id),
+        Some(acme.id.clone())
+    );
+    events.assert_dispatched::<teams_for_rust_laravel::events::TeamContextSet>();
+    let project = laravel::model::create!(common::Project { name: "rocket", .. }).await?;
+    assert_eq!(project.team_id, acme.id);
+    Ok(())
+}
