@@ -16,7 +16,7 @@ use crate::contract::TeamsApi;
 use crate::error::TeamsError;
 use crate::host::HostModels;
 use crate::manager::TeamsManager;
-use crate::roles::{InMemoryRoleProvider, PermissionRegistry};
+use crate::roles::{InMemoryRoleProvider, PermissionRegistry, RoleProvider};
 use crate::scoping::{ScopedModel, ScopedModels, ScopedToTeam};
 use crate::traits::HasTeams;
 
@@ -40,6 +40,7 @@ type MemberRegistration = Arc<dyn Fn(&HostModels) + Send + Sync>;
 pub struct TeamsServiceProvider {
     members: Vec<MemberRegistration>,
     scoped: Vec<ScopedModel>,
+    roles: Option<Arc<dyn RoleProvider>>,
 }
 
 impl fmt::Debug for TeamsServiceProvider {
@@ -48,6 +49,7 @@ impl fmt::Debug for TeamsServiceProvider {
             .debug_struct("TeamsServiceProvider")
             .field("members", &self.members.len())
             .field("scoped", &self.scoped)
+            .field("custom_roles", &self.roles.is_some())
             .finish()
     }
 }
@@ -72,6 +74,15 @@ impl TeamsServiceProvider {
         self.scoped.push(ScopedModel::of::<M>());
         self
     }
+
+    /// Keeps the global roles in `roles` instead of the provider `TEAMS_ROLES_PROVIDER` selects
+    /// (PHP: rebinding the `RoleProvider` contract). The same as binding
+    /// `Arc<dyn RoleProvider>` in the container yourself.
+    #[must_use]
+    pub fn role_provider(mut self, roles: impl RoleProvider + 'static) -> Self {
+        self.roles = Some(Arc::new(roles));
+        self
+    }
 }
 
 impl ServiceProvider for TeamsServiceProvider {
@@ -85,6 +96,9 @@ impl ServiceProvider for TeamsServiceProvider {
         translation::register(NAMESPACE, &LANG);
         app.instance_as(Arc::new(TeamsManager) as Arc<dyn TeamsApi>);
         app.instance(InMemoryRoleProvider::default());
+        if let Some(roles) = &self.roles {
+            app.instance_as(Arc::clone(roles));
+        }
         app.instance(PermissionRegistry::default());
         let members = HostModels::default();
         for registration in &self.members {

@@ -236,3 +236,45 @@ async fn the_owner_role_answers_through_the_registry(app: Application) -> larave
     events.assert_dispatched_times::<TeamMemberRoleChanged>(0);
     Ok(())
 }
+
+/// A host's own role store: fixed roles, registrations refused.
+struct FixedRoles;
+
+#[package_toolkit_for_rust_laravel::async_trait]
+impl teams_for_rust_laravel::RoleProvider for FixedRoles {
+    async fn register(
+        &self,
+        key: &str,
+        _name: &str,
+        _permissions: Vec<Permission>,
+        _description: &str,
+    ) -> Result<Role, TeamsError> {
+        Err(TeamsError::InvalidConfiguration(format!("[{key}] is read-only here.")))
+    }
+
+    async fn all(&self) -> Result<Vec<Role>, TeamsError> {
+        Ok(vec![Role::new("auditor", "Auditor", ["books.read"], "From the host")])
+    }
+}
+
+fn custom_roles() -> Application {
+    common::configure_with(&[], common::provider().role_provider(FixedRoles)).create()
+}
+
+#[laravel::test(app = custom_roles)]
+async fn a_custom_role_provider_replaces_the_configured_one(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    let roles = api.roles().await?.all().await?;
+    assert_eq!(
+        roles.iter().map(|role| role.key.as_str()).collect::<Vec<_>>(),
+        ["auditor"]
+    );
+    assert!(api.register_role("editor", "Editor", Vec::new(), "").await.is_err());
+    let team = api.create_team(CreateTeam::new("Acme")).await?;
+    let ada = reference(&user("ada").await?);
+    for_team(&team).members().add(&ada, "auditor").await?;
+    assert!(team.member_has_permission(&ada, "books.read").await?);
+    assert!(!team.member_has_permission(&ada, "books.write").await?);
+    Ok(())
+}

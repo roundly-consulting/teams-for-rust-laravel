@@ -125,7 +125,9 @@ pub(crate) fn permission_list(value: Option<&Value>) -> Vec<String> {
 }
 
 /// Where the global roles live (the PHP `RoleProvider` contract). Registering a key again
-/// replaces its name, permissions and description, whichever provider backs it.
+/// replaces its name, permissions and description, whichever provider backs it. Implement it
+/// to keep roles elsewhere (an API, a config service) and hand it to
+/// [`TeamsServiceProvider::role_provider`](crate::TeamsServiceProvider::role_provider).
 #[async_trait]
 pub trait RoleProvider: Send + Sync {
     /// Defines a role (an upsert on `key`).
@@ -360,12 +362,17 @@ impl PermissionRegistry {
     }
 }
 
-/// The global role provider `TEAMS_ROLES_PROVIDER` (and `TEAMS_ROLES_CACHE`) selects.
+/// The global role provider: a custom one bound as `Arc<dyn RoleProvider>` (see
+/// [`TeamsServiceProvider::role_provider`](crate::TeamsServiceProvider::role_provider)), else
+/// the one `TEAMS_ROLES_PROVIDER` (and `TEAMS_ROLES_CACHE`) selects.
 ///
 /// # Errors
 ///
 /// When the provider isn't registered.
 pub async fn provider() -> Result<Arc<dyn RoleProvider>, TeamsError> {
+    if let Ok(custom) = laravel::resolve::<dyn RoleProvider>().await {
+        return Ok(custom.into());
+    }
     let config = TeamsConfig::current();
     if config.uses_database_roles() {
         return Ok(if config.roles_cached() {
