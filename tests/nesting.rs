@@ -232,3 +232,61 @@ async fn an_inherited_role_applies_on_every_team_below(app: Application) -> lara
     assert!(!squad.is_accessible_by(&reference(&dave)).await?);
     Ok(())
 }
+
+fn racing() -> Application {
+    common::shared("nesting_race", &[("TEAMS_NESTING", "true")])
+}
+
+/// Two moves that each pass alone but close a ring together (A→B and C→D, then B under C while D
+/// goes under A) can't both commit: each move locks the chain above its new parent, so the
+/// second waits for the first and then sees the cycle. PostgreSQL and MySQL only (SQLite has one
+/// writer at a time).
+#[laravel::test(app = racing)]
+async fn concurrent_moves_never_close_a_cycle(app: Application) -> laravel::Result<()> {
+    if common::on_sqlite() {
+        return Ok(());
+    }
+    app.command("migrate:fresh --force").await.assert_successful();
+    let (a, b, c, d) = (team("A").await?, team("B").await?, team("C").await?, team("D").await?);
+    for_team(&a).move_under(&b).await?;
+    for_team(&c).move_under(&d).await?;
+    let (b, c, d, a) = (fresh(&b).await?, fresh(&c).await?, fresh(&d).await?, fresh(&a).await?);
+
+    // The first move holds its transaction open until told to commit.
+    let (moved_tx, moved_rx) = tokio::sync::oneshot::channel::<()>();
+    let (commit_tx, commit_rx) = tokio::sync::oneshot::channel::<()>();
+    let first = {
+        let (b, c) = (b.clone(), c.clone());
+        laravel::task::spawn(async move {
+            laravel::db::transaction(async |_tx| {
+                teams().await?.move_team(&b, Some(&c)).await?;
+                let _ = moved_tx.send(());
+                let _ = commit_rx.await;
+                Ok(())
+            })
+            .await
+        })
+    };
+    moved_rx.await.map_err(|_| laravel::abort(500))?;
+    let second = {
+        let (d, a) = (d.clone(), a.clone());
+        laravel::task::spawn(async move { teams().await?.move_team(&d, Some(&a)).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let _ = commit_tx.send(());
+    first.await??;
+    let second = second.await?;
+    assert!(
+        matches!(second, Err(TeamsError::NestingCycle { .. })),
+        "the second move must see the first: {second:?}"
+    );
+    // No ring: walking up from D ends at a root.
+    let mut cursor = fresh(&d).await?.parent_id;
+    let mut steps = 0;
+    while let Some(key) = cursor {
+        steps += 1;
+        assert!(steps <= 4, "the hierarchy holds a cycle");
+        cursor = Team::find(key).await?.and_then(|team| team.parent_id);
+    }
+    Ok(())
+}

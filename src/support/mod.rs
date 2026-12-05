@@ -13,3 +13,15 @@ pub(crate) async fn transaction<T: Send>(work: impl AsyncFnOnce() -> Result<T, T
         .await
         .map_err(TeamsError::lift)
 }
+
+/// As [`transaction`], again after a deadlock or serialization failure, up to `attempts` times.
+pub(crate) async fn transaction_with_attempts<T: Send>(
+    attempts: u32,
+    work: impl AsyncFnOnce() -> Result<T, TeamsError> + Clone,
+) -> Result<T, TeamsError> {
+    db::transaction_with_attempts(attempts, async move |_tx| {
+        work().await.map_err(TeamsError::into_framework)
+    })
+    .await
+    .map_err(TeamsError::lift)
+}

@@ -10,7 +10,8 @@ use crate::models::Team;
 
 /// Refuses a parent change that nesting is off for, that closes a cycle, or that puts any team
 /// of the moved subtree deeper than `TEAMS_NESTING_MAX_DEPTH`. `own` is the team's key (`None`
-/// for a team being created), `parent` its new parent. Detaching is always allowed.
+/// for a team being created), `parent` its new parent. Detaching is always allowed. The new
+/// parent's chain is read with row locks, held until the caller's transaction ends.
 pub(crate) async fn guard(own: Option<&TeamId>, parent: Option<&TeamId>) -> Result<(), TeamsError> {
     let Some(parent) = parent else {
         return Ok(());
@@ -35,7 +36,15 @@ pub(crate) async fn guard(own: Option<&TeamId>, parent: Option<&TeamId>) -> Resu
         if !seen.insert(text) || parent_depth > max_depth {
             return Err(TeamsError::NestingTooDeep { max_depth });
         }
-        cursor = Team::find(key).await?.and_then(|team| team.parent_id);
+        // A locking read: every team on the new parent's chain stays put until this write
+        // commits, so two moves that would close a ring together can't both pass (the second
+        // waits, or deadlocks and retries, and then sees the cycle).
+        cursor = Team::query()
+            .filter(Team::id.eq(key))
+            .lock_for_update()
+            .first()
+            .await?
+            .and_then(|team| team.parent_id);
         if cursor.is_some() {
             parent_depth += 1;
         }

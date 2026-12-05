@@ -114,10 +114,38 @@ pub fn database_envs() -> Vec<(String, String)> {
     ]
 }
 
+/// Whether the tests run on SQLite (no CI database leg).
+pub fn on_sqlite() -> bool {
+    std::env::var("DB_CONNECTION").map_or(true, |connection| connection == "sqlite")
+}
+
+/// A test application on a real database its tasks share (no per-test transaction): a
+/// database of its own, named after `name`, on PostgreSQL and MySQL. Call `migrate:fresh --force`
+/// first. On SQLite it is the usual in-memory application.
+pub fn shared(name: &str, envs: &[(&str, &str)]) -> Application {
+    if on_sqlite() {
+        return create_with(envs);
+    }
+    let url = std::env::var("DATABASE_URL").unwrap_or_default();
+    let url = match url.rfind('/') {
+        Some(slash) => format!("{}/teams_{name}", &url[..slash]),
+        None => url,
+    };
+    let mut all = database_envs();
+    all.retain(|(key, _)| key != "DATABASE_URL");
+    all.push(("DATABASE_URL".to_owned(), url));
+    all.extend(envs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())));
+    base(provider()).with_envs(all).create()
+}
+
 /// The test application with extra env values and another teams provider.
 pub fn configure_with(envs: &[(&str, &str)], teams: TeamsServiceProvider) -> ApplicationBuilder {
     let mut all = database_envs();
     all.extend(envs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())));
+    base(teams).with_envs(all).refresh_database()
+}
+
+fn base(teams: TeamsServiceProvider) -> ApplicationBuilder {
     Application::configure()
         .for_testing(DIR)
         .with_providers(move |providers| {
@@ -138,9 +166,7 @@ pub fn configure_with(envs: &[(&str, &str)], teams: TeamsServiceProvider) -> App
             );
             providers.add(teams);
         })
-        .with_envs(all)
         .with_migrations(fixture_migrations())
-        .refresh_database()
         .with_auth(|auth, _| {
             auth.session::<laravel::model::Users<User>>();
         })

@@ -5,11 +5,13 @@ use laravel::model::update;
 use crate::error::TeamsError;
 use crate::events::TeamMoved;
 use crate::models::Team;
-use crate::support::transaction;
+use crate::support::transaction_with_attempts;
 
 /// Re-parents a team (PHP `MoveTeamAction`); the hierarchy guard refuses a cycle, a tree
 /// deeper than `TEAMS_NESTING_MAX_DEPTH`, or nesting while it is off. Both rows are locked
-/// first, so two concurrent moves can't build a cycle together.
+/// first, and the guard locks every team above the new parent, so two concurrent moves can't
+/// build a cycle together; a deadlock between two such moves is retried (3 attempts), and the
+/// retry sees the cycle.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MoveTeam;
 
@@ -21,7 +23,7 @@ impl MoveTeam {
     /// [`TeamsError::NestingDisabled`], [`TeamsError::NestingCycle`],
     /// [`TeamsError::NestingTooDeep`], and the write's.
     pub async fn execute(&self, team: &Team, parent: Option<&Team>) -> Result<Team, TeamsError> {
-        transaction(async || {
+        transaction_with_attempts(3, async || {
             let mut keys = vec![team.id.clone()];
             keys.extend(parent.map(|parent| parent.id.clone()));
             let locked = Team::query()
