@@ -11,11 +11,16 @@ use crate::error::TeamsError;
 use crate::events::{JoinRequestApproved, JoinRequestCreated};
 use crate::models::{JoinRequest, Team, host_key, meta, now};
 use crate::settings::TeamSettings;
+use crate::support::transaction;
 
 /// Records a join request (PHP `RequestToJoinAction`). An invite-only team refuses; an active
 /// member is refused; a pending request is returned as is. An open team that needs no sign-off
 /// approves a request for its default role at once. With approvers (and `TEAMS_APPROVALS`), a
 /// still-pending request opens an approvals round, which decides it.
+///
+/// All or nothing: the whole flow is one transaction holding the team's row lock, so a refused
+/// auto-approval (a full team) or a failed approvals round leaves no request behind, and two
+/// concurrent requests from one requester leave one pending row.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RequestToJoin {
     add_member: AddMember,
@@ -28,6 +33,19 @@ impl RequestToJoin {
     ///
     /// [`TeamsError::JoinPolicyForbidsRequests`], [`TeamsError::AlreadyMember`], and the writes'.
     pub async fn execute(&self, team: &Team, input: data::RequestToJoin) -> Result<JoinRequest, TeamsError> {
+        let input = &input;
+        transaction(async || {
+            Team::query()
+                .filter(Team::id.eq(team.id.clone()))
+                .lock_for_update()
+                .first()
+                .await?;
+            Box::pin(self.run(team, input)).await
+        })
+        .await
+    }
+
+    async fn run(&self, team: &Team, input: &data::RequestToJoin) -> Result<JoinRequest, TeamsError> {
         let requester_id = host_key(&input.requester)?;
         let settings = Settings::read(team).await?;
         if settings.policy == JoinPolicy::InviteOnly {

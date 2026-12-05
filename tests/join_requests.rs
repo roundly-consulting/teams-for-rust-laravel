@@ -177,3 +177,55 @@ async fn without_the_engine_named_approvers_are_ignored(app: Application) -> lar
     assert!(stored.is_pending());
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_failed_auto_approval_leaves_no_request_behind(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (bob, carol) = (user("bob").await?, user("carol").await?);
+    let team = acme().await?;
+    let handle = for_team(&team);
+    handle.settings().set_join_policy(JoinPolicy::Open).await?;
+    handle.members().add(&reference(&bob), "member").await?;
+    handle.settings().set_max_seats(Some(1)).await?;
+    let full = handle.join_requests().open(&reference(&carol)).await;
+    assert!(
+        matches!(full, Err(TeamsError::MaxSeatsReached { count: 1 })),
+        "{full:?}"
+    );
+    // All or nothing: no pending request is left for a retry to return as "already asked".
+    assert_eq!(team.join_requests().count().await?, 0);
+    handle.settings().set_max_seats(None).await?;
+    let request = handle.join_requests().open(&reference(&carol)).await?;
+    assert_eq!(request.status, JoinRequestStatus::Approved);
+    Ok(())
+}
+
+fn racing() -> Application {
+    common::shared("join_race", &[])
+}
+
+/// Concurrent requests from one requester serialise on the team's row: one pending request.
+/// PostgreSQL and MySQL only (SQLite has one writer at a time).
+#[laravel::test(app = racing)]
+async fn racing_requests_leave_one_pending_row(app: Application) -> laravel::Result<()> {
+    if common::on_sqlite() {
+        return Ok(());
+    }
+    app.command("migrate:fresh --force").await.assert_successful();
+    let bob = reference(&user("bob").await?);
+    let team = acme().await?;
+    let tasks: Vec<_> = (0..6)
+        .map(|_| {
+            let (team, bob) = (team.clone(), bob.clone());
+            laravel::task::spawn(async move { for_team(&team).join_requests().open(&bob).await })
+        })
+        .collect();
+    let mut ids = Vec::new();
+    for task in tasks {
+        ids.push(task.await??.id);
+    }
+    ids.dedup();
+    assert_eq!(ids.len(), 1, "every call returns the one pending request");
+    assert_eq!(team.join_requests().count().await?, 1);
+    Ok(())
+}
