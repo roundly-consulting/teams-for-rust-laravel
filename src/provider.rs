@@ -139,6 +139,7 @@ async fn boot_bridge() -> Result<(), TeamsError> {
 #[allow(clippy::unused_async)] // Mirrors the feature-on signature.
 async fn boot_bridge() -> Result<(), TeamsError> {
     Err(TeamsError::InvalidConfiguration(translation::trans(
-        "teams::errors.permissions_bridge_not_installed",
+        // A Rust-only line (`features.json`, no PHP twin): it names the Cargo feature.
+        "teams::features.permissions_feature_off",
     )))
 }

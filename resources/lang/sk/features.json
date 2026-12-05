@@ -1,0 +1,3 @@
+{
+    "permissions_feature_off": "Prepojenie teams.permissions.bridge je zapnuté (TEAMS_PERMISSIONS_BRIDGE), ale funkcia `permissions` (Cargo feature) balíka teams-for-rust-laravel je vypnutá: zapnite ju v Cargo.toml."
+}

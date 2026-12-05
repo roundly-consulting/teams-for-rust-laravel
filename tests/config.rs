@@ -204,7 +204,9 @@ async fn the_bridge_needs_the_permissions_feature() {
         .await
         .err()
         .map_or_default(|error| error.to_string());
-    assert!(error.contains("permissions"), "{error}");
+    // A Rust app turns on a Cargo feature; it installs no PHP package.
+    assert!(error.contains("`permissions` Cargo feature"), "{error}");
+    assert!(!error.contains("permissions-for-laravel"), "{error}");
 }
 
 #[test]

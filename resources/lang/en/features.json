@@ -1,0 +1,3 @@
+{
+    "permissions_feature_off": "teams.permissions.bridge is on (TEAMS_PERMISSIONS_BRIDGE), but the `permissions` Cargo feature of teams-for-rust-laravel is off: enable it in Cargo.toml."
+}
