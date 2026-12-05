@@ -33,14 +33,14 @@ impl TeamsManager {
     /// # Errors
     ///
     /// Never in practice; the work's own output comes back as is.
-    pub async fn run_as<F: IntoFuture>(&self, team: &Team, work: F) -> Result<F::Output, TeamsError> {
-        RunAsTeam.execute(team, work).await
+    pub fn run_as<F: IntoFuture>(&self, team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
+        RunAsTeam.execute(team, work)
     }
 
     /// Runs `work` with the team context suspended, then puts it back. Jobs dispatched inside
     /// carry no team context.
-    pub async fn without_context<F: IntoFuture>(&self, work: F) -> F::Output {
-        RunWithoutTeamContext.execute(work).await
+    pub fn without_context<F: IntoFuture>(&self, work: F) -> impl Future<Output = F::Output> {
+        RunWithoutTeamContext.execute(work)
     }
 
     /// Runs `work` with team scoping off: scoped reads see every team's rows and scoped writes

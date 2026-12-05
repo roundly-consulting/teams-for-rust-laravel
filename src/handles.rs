@@ -135,8 +135,8 @@ impl TeamHandle {
     /// # Errors
     ///
     /// Never in practice.
-    pub async fn run<F: IntoFuture>(&self, work: F) -> Result<F::Output, TeamsError> {
-        crate::run_as(&self.team, work).await
+    pub fn run<F: IntoFuture>(&self, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
+        crate::run_as(&self.team, work)
     }
 }
 

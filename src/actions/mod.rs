@@ -60,7 +60,6 @@ pub use revoke_invite::RevokeInvite;
 pub use revoke_member_authorization::RevokeMemberAuthorization;
 pub use run_as_team::RunAsTeam;
 pub(crate) use run_as_team::current_teams;
-pub use run_as_team::{enter_team, leave_team};
 pub use run_without_team_context::RunWithoutTeamContext;
 pub use set_current_team::SetCurrentTeam;
 pub use set_current_teams::SetCurrentTeams;

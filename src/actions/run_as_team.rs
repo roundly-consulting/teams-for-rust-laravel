@@ -1,13 +1,17 @@
 //! Runs work as a team.
 
 use crate::actions::set_current_team::announce;
-use crate::context::{self, ContextSnapshot, Restore};
+use crate::context::{self, ContextSnapshot};
 use crate::error::TeamsError;
 use crate::models::Team;
 use std::future::IntoFuture;
 
-/// Runs `work` as `team`, then puts the previous context back, also when the work fails, is
-/// cancelled or panics (PHP `RunAsTeamAction`). Jobs dispatched inside carry `team`.
+/// Runs `work` as `team`, then announces the context the caller is back in, also when the work
+/// fails (PHP `RunAsTeamAction`). Jobs dispatched inside carry `team`.
+///
+/// The team is held in a scope of `work`'s own future, never in the request's shared context:
+/// futures running beside it keep theirs, and a task spawned inside doesn't inherit it (see
+/// [`context`](crate::context) for how both fail closed).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RunAsTeam;
 
@@ -16,40 +20,31 @@ impl RunAsTeam {
     ///
     /// # Errors
     ///
-    /// [`TeamsError::ContextUnsavedTeam`] never in practice (a loaded team is saved); the
-    /// work's own result is returned as is.
-    pub async fn execute<F: IntoFuture>(&self, team: &Team, work: F) -> Result<F::Output, TeamsError> {
-        let guard = Restore(Some(enter(team).await));
-        let output = work.await;
-        let previous = guard.now();
-        announce(current_teams().await?, previous.multiple).await;
-        Ok(output)
+    /// When the restored teams can't be read for the announcement; the work's own result is
+    /// returned as is.
+    pub fn execute<F: IntoFuture>(&self, team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
+        // Boxed at once, so nesting `run_as` calls doesn't nest whole copies of each other.
+        let work = Box::pin(work.into_future());
+        let team = team.clone();
+        async move {
+            let previous_multiple = context::is_multiple();
+            let scope = ContextSnapshot {
+                keys: Some(vec![team.id.clone()]),
+                multiple: false,
+                actor: None,
+            };
+            let output = context::scoped(
+                scope,
+                Box::pin(async move {
+                    announce(vec![team], false).await;
+                    Ok(work.await)
+                }),
+            )
+            .await;
+            announce(current_teams().await?, previous_multiple).await;
+            output
+        }
     }
-}
-
-/// Makes `team` the current team (unchecked, as [`RunAsTeam`] does) and returns the context it
-/// replaced, for [`leave_team`]. For integrations whose work can't be one future (the lifecycle
-/// bridge enters before a step and leaves after it); prefer [`run_as`](crate::run_as).
-pub async fn enter_team(team: &Team) -> ContextSnapshot {
-    enter(team).await
-}
-
-/// Puts back the context [`enter_team`] replaced, and announces it.
-///
-/// # Errors
-///
-/// When the restored teams can't be read for the announcement.
-pub async fn leave_team(previous: &ContextSnapshot) -> Result<(), TeamsError> {
-    context::restore(previous);
-    announce(current_teams().await?, previous.multiple).await;
-    Ok(())
-}
-
-async fn enter(team: &Team) -> ContextSnapshot {
-    let previous = context::snapshot();
-    context::set(std::slice::from_ref(&team.id), false, None);
-    announce(vec![team.clone()], false).await;
-    previous
 }
 
 /// The teams in context, in context order.

@@ -60,12 +60,12 @@ pub const fn join_requests() -> JoinRequests {
 /// # Errors
 ///
 /// Never in practice; the work's own output comes back as is.
-pub async fn run_as<F: IntoFuture>(team: &Team, work: F) -> Result<F::Output, TeamsError> {
-    crate::TeamsManager.run_as(team, work).await
+pub fn run_as<F: IntoFuture>(team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
+    crate::TeamsManager.run_as(team, work)
 }
 
 /// Runs `work` without a team context; jobs dispatched inside carry none (the Rust form of
 /// PHP's `WithoutTeamContext` job marker).
-pub async fn without_context<F: IntoFuture>(work: F) -> F::Output {
-    crate::TeamsManager.without_context(work).await
+pub fn without_context<F: IntoFuture>(work: F) -> impl Future<Output = F::Output> {
+    crate::TeamsManager.without_context(work)
 }

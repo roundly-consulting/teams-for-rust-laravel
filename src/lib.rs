@@ -67,7 +67,6 @@ mod settings;
 mod support;
 mod traits;
 
-pub use actions::{enter_team, leave_team};
 #[cfg(feature = "permissions")]
 pub use bridge::{MemberGrants, with_ambient_scopes};
 pub use config::TeamsConfig;

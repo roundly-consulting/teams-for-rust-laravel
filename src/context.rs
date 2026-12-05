@@ -12,15 +12,41 @@
 //! for, so a job can check that member again when it starts
 //! (`TEAMS_CONTEXT_RECHECK_QUEUED_JOBS`, see [`restore_team_context`](crate::restore_team_context)).
 //!
+//! # Scopes: `run_as` and `without_context`
+//!
+//! The hidden context is one value per request, shared by every future and every
+//! `laravel::task::spawn` task of it. PHP runs one thing at a time; Rust doesn't, so
+//! [`run_as`](crate::run_as) and [`without_context`](crate::without_context) never change that
+//! shared value. Each holds its team in a scope of its own future (a tokio task-local), which
+//! every read and write inside it sees first; a `switch_to` inside one changes that scope only.
+//! Two `run_as` calls joined in one request each see their own team.
+//!
+//! Code that can't tell which team it runs for **fails closed**: while a scope is running, a
+//! read or write outside every scope of the same context (a sibling future, or a task spawned
+//! inside a scope: task-locals don't travel) sees a multi-team context holding no team, so
+//! scoped reads match nothing and scoped writes are refused. Once the scopes end, the request's
+//! own context is back.
+//!
+//! Jobs: while a scope's own future is being polled, the hidden context holds that scope's team,
+//! so a job dispatched inside it carries it. Outside those polls, and whenever two scopes run at
+//! once, the hidden context holds the empty multi-team set, so a job whose dispatcher can't be
+//! told apart carries no team and scopes to nothing. Wrap work you spawn inside a scope in its
+//! own `run_as`.
+//!
 //! The [`without_team_scope`] bypass is a tokio task-local: per task, so it never travels into a
 //! job or a spawned task.
 //!
 //! Every function here is safe outside an application: it reads as "no context".
 
+use std::future::IntoFuture;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
+
+use futures_util::FutureExt;
 use laravel::context::{self, Context};
 use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 use serde_json::Value;
-use std::future::IntoFuture;
 
 use crate::key::TeamId;
 
@@ -35,6 +61,7 @@ pub const ACTOR: &str = "roundly-teams.context.actor";
 
 tokio::task_local! {
     static BYPASS: ();
+    static SCOPE: Scope;
 }
 
 fn inside() -> bool {
@@ -45,22 +72,7 @@ fn inside() -> bool {
 /// holding no team: it scopes to nothing.
 #[must_use]
 pub fn keys() -> Option<Vec<TeamId>> {
-    if !inside() {
-        return None;
-    }
-    let Some(Value::Array(items)) = context::get_hidden::<Value>(KEYS) else {
-        return None;
-    };
-    Some(
-        items
-            .iter()
-            .filter_map(|item| match item {
-                Value::Number(number) => number.as_i64().map(TeamId::Int),
-                Value::String(text) => text.parse().ok(),
-                _ => None,
-            })
-            .collect(),
-    )
+    snapshot().keys
 }
 
 /// Whether a team context is set.
@@ -72,7 +84,8 @@ pub fn has() -> bool {
 /// Whether the context is a multi-team set.
 #[must_use]
 pub fn is_multiple() -> bool {
-    has() && context::get_hidden::<bool>(MULTIPLE) == Some(true)
+    let now = snapshot();
+    now.keys.is_some() && now.multiple
 }
 
 /// Whether a write for `team` is inside the context.
@@ -84,9 +97,35 @@ pub fn allows(team: &TeamId) -> bool {
 /// The member the context was checked for, or `None` for an unchecked context.
 #[must_use]
 pub fn actor() -> Option<ModelRef> {
-    if !inside() {
-        return None;
+    snapshot().actor
+}
+
+/// The context as the hidden values hold it.
+fn hidden() -> ContextSnapshot {
+    let keys = match context::get_hidden::<Value>(KEYS) {
+        Some(Value::Array(items)) => Some(
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Number(number) => number.as_i64().map(TeamId::Int),
+                    Value::String(text) => text.parse().ok(),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    };
+    if keys.is_none() {
+        return ContextSnapshot::default();
     }
+    ContextSnapshot {
+        keys,
+        multiple: context::get_hidden::<bool>(MULTIPLE) == Some(true),
+        actor: hidden_actor(),
+    }
+}
+
+fn hidden_actor() -> Option<ModelRef> {
     let Some(Value::Object(stored)) = context::get_hidden::<Value>(ACTOR) else {
         return None;
     };
@@ -102,6 +141,24 @@ pub fn actor() -> Option<ModelRef> {
     Some(ModelRef::new(kind, id))
 }
 
+fn write_hidden(snapshot: &ContextSnapshot) {
+    match &snapshot.keys {
+        None => {
+            context::forget_hidden(KEYS);
+            context::forget_hidden(MULTIPLE);
+            context::forget_hidden(ACTOR);
+        }
+        Some(keys) => {
+            context::add_hidden(KEYS, keys);
+            context::add_hidden(MULTIPLE, snapshot.multiple);
+            match &snapshot.actor {
+                Some(actor) => context::add_hidden(ACTOR, actor),
+                None => context::forget_hidden(ACTOR),
+            }
+        }
+    }
+}
+
 /// The context at one moment, so [`run_as`](crate::run_as) can put it back exactly: no context,
 /// one team or a multi-team set, with the member it was checked for.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -114,46 +171,278 @@ pub struct ContextSnapshot {
     pub actor: Option<ModelRef>,
 }
 
-/// The context now.
+/// The context now, as the code calling it sees it: its own scope's, else the context's (or,
+/// while another future of the context runs a scope, the empty multi-team set).
 #[must_use]
 pub fn snapshot() -> ContextSnapshot {
-    ContextSnapshot {
-        keys: keys(),
-        multiple: is_multiple(),
-        actor: actor(),
+    if !inside() {
+        return ContextSnapshot::default();
     }
+    let Some(registry) = Registry::ready() else {
+        return hidden();
+    };
+    let own = registry.own_scope();
+    let state = registry.lock();
+    if let Some(id) = own {
+        return state
+            .live
+            .iter()
+            .find(|live| live.id == id)
+            .map_or_else(contested, |live| live.snapshot.clone());
+    }
+    if state.live.is_empty() { hidden() } else { contested() }
 }
 
 /// Puts a snapshot back (outside an application, nothing happens).
 pub fn restore(snapshot: &ContextSnapshot) {
-    match &snapshot.keys {
-        None => clear(),
-        Some(keys) => set(keys, snapshot.multiple, snapshot.actor.as_ref()),
-    }
+    write(snapshot.clone());
 }
 
 /// Sets the context: the keys, whether they are a multi-team set, and the member they were
-/// checked for. Unchecked: the actions decide who may.
+/// checked for. Unchecked: the actions decide who may. Inside a scope, it sets that scope's.
 pub(crate) fn set(keys: &[TeamId], multiple: bool, actor: Option<&ModelRef>) {
+    write(ContextSnapshot {
+        keys: Some(keys.to_vec()),
+        multiple,
+        actor: actor.cloned(),
+    });
+}
+
+/// Clears the context (inside a scope, that scope's).
+pub(crate) fn clear() {
+    write(ContextSnapshot::default());
+}
+
+fn write(snapshot: ContextSnapshot) {
     if !inside() {
         return;
     }
-    context::add_hidden(KEYS, keys);
-    context::add_hidden(MULTIPLE, multiple);
-    match actor {
-        Some(actor) => context::add_hidden(ACTOR, actor),
-        None => context::forget_hidden(ACTOR),
+    let Some(registry) = Registry::ready() else {
+        write_hidden(&snapshot);
+        return;
+    };
+    let own = registry.own_scope();
+    let mut state = registry.lock();
+    if let Some(id) = own {
+        if let Some(live) = state.live.iter_mut().find(|live| live.id == id) {
+            live.snapshot = snapshot;
+        }
+    } else if state.live.is_empty() {
+        write_hidden(&snapshot);
+        return;
+    } else {
+        // Another future runs a scope: the context's own value comes back when the scopes end.
+        state.base = Some(snapshot);
+    }
+    state.sync();
+}
+
+/// What code that can't tell its team apart sees: a multi-team set holding no team.
+fn contested() -> ContextSnapshot {
+    ContextSnapshot {
+        keys: Some(Vec::new()),
+        multiple: true,
+        actor: None,
     }
 }
 
-/// Clears the context.
-pub(crate) fn clear() {
-    if !inside() {
-        return;
+/// Runs `work` in a scope of its own holding `snapshot` (see the module docs). Outside an
+/// application it just runs `work`.
+pub(crate) fn scoped<F: IntoFuture>(snapshot: ContextSnapshot, work: F) -> impl Future<Output = F::Output> {
+    // Boxed at once: nested scopes would otherwise nest whole copies of each other's futures.
+    let work = Box::pin(work.into_future());
+    async move {
+        if !inside() {
+            return work.await;
+        }
+        let registry = Registry::shared().await;
+        let parent = registry.own_scope();
+        let id = registry.open(parent, snapshot);
+        let _live = Live(Arc::clone(&registry), id);
+        let scope = Scope {
+            id,
+            registry: Arc::clone(&registry),
+        };
+        Polled {
+            work: Box::pin(SCOPE.scope(scope, work)),
+            registry,
+            id,
+        }
+        .await
     }
-    context::forget_hidden(KEYS);
-    context::forget_hidden(MULTIPLE);
-    context::forget_hidden(ACTOR);
+}
+
+/// The scopes of one context. One per context (a request, a job, a command): `laravel::once`
+/// keeps it, so a job's fresh context starts with none.
+#[derive(Debug, Default)]
+struct Registry {
+    state: Mutex<State>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    next: u64,
+    /// The scopes running now, in the order they started.
+    live: Vec<Entry>,
+    /// The scopes whose future is being polled now, innermost last.
+    polling: Vec<u64>,
+    /// The context's own value, saved while scopes run.
+    base: Option<ContextSnapshot>,
+    /// What the hidden values hold while scopes run.
+    written: Option<ContextSnapshot>,
+}
+
+#[derive(Debug)]
+struct Entry {
+    id: u64,
+    parent: Option<u64>,
+    snapshot: ContextSnapshot,
+}
+
+/// The scope a future runs in: its id in its context's registry.
+#[derive(Debug, Clone)]
+struct Scope {
+    id: u64,
+    registry: Arc<Registry>,
+}
+
+impl Registry {
+    fn shared() -> impl Future<Output = Arc<Self>> {
+        laravel::once(|| async { Arc::new(Self::default()) })
+    }
+
+    /// The registry of the current context. A context no scope ever ran in may have none yet:
+    /// then the hidden values are the whole truth.
+    fn ready() -> Option<Arc<Self>> {
+        Self::shared().now_or_never()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The scope the calling future runs in, when it belongs to this context (a job run inline
+    /// inside a scope has a context, and a registry, of its own).
+    fn own_scope(self: &Arc<Self>) -> Option<u64> {
+        SCOPE
+            .try_with(|scope| Arc::ptr_eq(&scope.registry, self).then_some(scope.id))
+            .ok()
+            .flatten()
+    }
+
+    fn open(&self, parent: Option<u64>, snapshot: ContextSnapshot) -> u64 {
+        let mut state = self.lock();
+        if state.live.is_empty() {
+            let base = hidden();
+            state.written = Some(base.clone());
+            state.base = Some(base);
+        }
+        state.next += 1;
+        let id = state.next;
+        state.live.push(Entry { id, parent, snapshot });
+        state.sync();
+        id
+    }
+
+    fn close(&self, id: u64) {
+        let mut state = self.lock();
+        state.live.retain(|live| live.id != id);
+        state.polling.retain(|polled| *polled != id);
+        state.sync();
+    }
+
+    fn poll_started(&self, id: u64) {
+        let mut state = self.lock();
+        state.polling.push(id);
+        state.sync();
+    }
+
+    fn poll_ended(&self, id: u64) {
+        let mut state = self.lock();
+        if let Some(at) = state.polling.iter().rposition(|polled| *polled == id) {
+            state.polling.remove(at);
+        }
+        state.sync();
+    }
+}
+
+impl State {
+    /// Whether the running scopes nest inside each other (one runs at a time), rather than run
+    /// side by side.
+    fn nested(&self) -> bool {
+        let running = |id: u64| self.live.iter().any(|live| live.id == id);
+        let roots = self
+            .live
+            .iter()
+            .filter(|live| live.parent.is_none_or(|parent| !running(parent)))
+            .count();
+        let mut parents = std::collections::HashSet::new();
+        let single_child = self
+            .live
+            .iter()
+            .filter_map(|live| live.parent.filter(|parent| running(*parent)))
+            .all(|parent| parents.insert(parent));
+        roots == 1 && single_child
+    }
+
+    /// Writes what a job dispatched now carries into the hidden values.
+    fn sync(&mut self) {
+        if self.live.is_empty() {
+            self.polling.clear();
+            self.written = None;
+            if let Some(base) = self.base.take() {
+                write_hidden(&base);
+            }
+            return;
+        }
+        let target = match self.polling.last() {
+            Some(id) if self.nested() => self
+                .live
+                .iter()
+                .find(|live| live.id == *id)
+                .map_or_else(contested, |live| live.snapshot.clone()),
+            _ => contested(),
+        };
+        if self.written.as_ref() != Some(&target) {
+            write_hidden(&target);
+            self.written = Some(target);
+        }
+    }
+}
+
+/// Ends a scope when dropped: finished, failed, cancelled or panicking.
+struct Live(Arc<Registry>, u64);
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.close(self.1);
+    }
+}
+
+/// A scope's future: marks it polled while it runs, so a job dispatched inside carries its team.
+struct Polled<F> {
+    work: Pin<Box<F>>,
+    registry: Arc<Registry>,
+    id: u64,
+}
+
+impl<F: Future> Future for Polled<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<F::Output> {
+        let this = &mut *self;
+        this.registry.poll_started(this.id);
+        let _ended = PollEnded(&this.registry, this.id);
+        this.work.as_mut().poll(cx)
+    }
+}
+
+struct PollEnded<'a>(&'a Registry, u64);
+
+impl Drop for PollEnded<'_> {
+    fn drop(&mut self) {
+        self.0.poll_ended(self.1);
+    }
 }
 
 /// Runs `future` with team scoping off: scoped reads see every team and scoped writes go
@@ -166,25 +455,4 @@ pub async fn without_team_scope<F: IntoFuture>(future: F) -> F::Output {
 #[must_use]
 pub fn is_bypassed() -> bool {
     BYPASS.try_with(|()| ()).is_ok()
-}
-
-/// Restores a snapshot when dropped: a cancelled or panicking [`run_as`](crate::run_as) still
-/// puts the previous context back.
-pub(crate) struct Restore(pub(crate) Option<ContextSnapshot>);
-
-impl Restore {
-    /// Restores now and disarms the guard.
-    pub(crate) fn now(mut self) -> ContextSnapshot {
-        let snapshot = self.0.take().unwrap_or_default();
-        restore(&snapshot);
-        snapshot
-    }
-}
-
-impl Drop for Restore {
-    fn drop(&mut self) {
-        if let Some(snapshot) = self.0.take() {
-            restore(&snapshot);
-        }
-    }
 }

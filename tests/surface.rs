@@ -8,9 +8,7 @@ use laravel::time::ToSpan;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::{Map, json};
 use teams_for_rust_laravel::data::{AddMember, CreateInvite, CreateTeam, DefineTeamRole, RequestToJoin};
-use teams_for_rust_laravel::{
-    JoinPolicy, JoinRequestStatus, Team, TeamOperation, TeamsError, enter_team, leave_team, teams,
-};
+use teams_for_rust_laravel::{JoinPolicy, JoinRequestStatus, Team, TeamOperation, TeamsError, teams};
 
 #[test]
 fn the_closed_sets_keep_the_php_values() {
@@ -104,7 +102,7 @@ fn the_builders_fill_every_field() {
 }
 
 #[laravel::test(app = common::create)]
-async fn entering_and_leaving_a_team_restores_the_context(app: Application) -> laravel::Result<()> {
+async fn running_as_a_team_restores_the_context(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let api = teams().await?;
     let (acme, globex) = (
@@ -112,13 +110,21 @@ async fn entering_and_leaving_a_team_restores_the_context(app: Application) -> l
         api.create_team(CreateTeam::new("Globex")).await?,
     );
     api.set_current(Some(&acme)).await?;
-    let previous = enter_team(&globex).await;
-    assert_eq!(api.current().await?.map(|team: Team| team.id), Some(globex.id.clone()));
-    leave_team(&previous).await?;
+    let inside = teams_for_rust_laravel::run_as(&globex, async { api.current().await }).await??;
+    assert_eq!(inside.map(|team: Team| team.id), Some(globex.id.clone()));
     assert_eq!(api.current().await?.map(|team| team.id), Some(acme.id.clone()));
     // Several teams come back as several teams.
-    api.set_current_many(&[acme.clone(), globex.clone()], None).await.ok();
-    let previous = enter_team(&acme).await;
-    leave_team(&previous).await?;
+    let bob = common::user("bob").await?;
+    for team in [&acme, &globex] {
+        teams_for_rust_laravel::for_team(team)
+            .members()
+            .add(&common::reference(&bob), "member")
+            .await?;
+    }
+    api.set_current_many(&[acme.clone(), globex.clone()], Some(&common::reference(&bob)))
+        .await?;
+    teams_for_rust_laravel::run_as(&acme, async {}).await?;
+    assert!(teams_for_rust_laravel::context::is_multiple());
+    assert_eq!(teams_for_rust_laravel::context::keys().map(|keys| keys.len()), Some(2));
     Ok(())
 }
