@@ -12,7 +12,10 @@ use crate::models::{Invite, JoinRequest, Member, TeamRole, host, host_key, meta_
 
 /// A team: its name, owner, parent (nested teams) and free-form `meta`. Soft-deleted like the
 /// PHP twin's: [`Team::not_trashed`] is PHP's default `Team::query()`; the generated
-/// `query()`/`find()` read trashed rows too.
+/// `query()`/`find()` read trashed rows too. [`Team::trash`] is PHP's `$team->delete()` (the
+/// memberships stay; [`Team::restore`] brings it back); the generated `delete()` and
+/// [`Team::force_delete`] are PHP's `forceDelete()`: the foreign keys remove its memberships,
+/// invites, join requests and role overrides, and the permissions bridge forgets its grants.
 ///
 /// The key is a [`TeamId`]: an integer, a UUID or a ULID, as `TEAMS_PRIMARY_KEY_TYPE` says.
 #[model(table = "teams", morph = "team", hooks)]
@@ -39,6 +42,8 @@ pub struct Team {
     /// The parent team (nested teams).
     pub parent_id: Option<TeamId>,
 }
+
+crate::models::soft_deletes!(Team);
 
 impl Hooks for Team {
     async fn creating(draft: &mut Draft<Self>) -> laravel::Result<()> {

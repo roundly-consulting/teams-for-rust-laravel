@@ -47,6 +47,8 @@ pub struct Member {
     pub team: BelongsTo<Team>,
 }
 
+crate::models::soft_deletes!(Member);
+
 impl Member {
     /// Memberships not removed: PHP's default `Member::query()`.
     pub fn not_trashed() -> Builder<Self> {

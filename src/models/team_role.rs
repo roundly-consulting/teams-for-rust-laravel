@@ -38,6 +38,8 @@ pub struct TeamRole {
     pub team: BelongsTo<Team>,
 }
 
+crate::models::soft_deletes!(TeamRole);
+
 impl TeamRole {
     /// Overrides not trashed.
     pub fn not_trashed() -> Builder<Self> {

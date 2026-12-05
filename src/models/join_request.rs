@@ -53,6 +53,8 @@ pub struct JoinRequest {
     pub team: BelongsTo<Team>,
 }
 
+crate::models::soft_deletes!(JoinRequest);
+
 impl JoinRequest {
     /// Requests not trashed: PHP's default `JoinRequest::query()`.
     pub fn not_trashed() -> Builder<Self> {

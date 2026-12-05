@@ -29,6 +29,8 @@ pub struct RoleDefinition {
     pub deleted_at: Option<Timestamp>,
 }
 
+crate::models::soft_deletes!(RoleDefinition);
+
 impl RoleDefinition {
     /// Definitions not trashed.
     pub fn not_trashed() -> Builder<Self> {

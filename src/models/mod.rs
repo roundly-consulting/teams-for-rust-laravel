@@ -1,5 +1,59 @@
 //! The package's models, each with its factory right below it.
 
+/// The soft-delete helpers of a model with a `deleted_at` column (the PHP `SoftDeletes` trait):
+/// `only_trashed()`, `trash()`, `restore()` and `force_delete()`. Trashing and restoring are
+/// updates, so they run the model's `updating` hook and fire `Updated<M>`; `force_delete()` (like
+/// the generated `delete()`) runs `deleting` and removes the row for good.
+macro_rules! soft_deletes {
+    ($model:ident) => {
+        impl $model {
+            /// Trashed rows only (PHP `onlyTrashed()`).
+            pub fn only_trashed() -> laravel::db::Builder<Self> {
+                Self::query().filter(Self::deleted_at.is_not_null())
+            }
+
+            /// Soft-deletes it (PHP `delete()` on a soft-deleting model): the row stays, readers
+            /// built on `not_trashed()` stop seeing it. Trashing a trashed row changes nothing.
+            ///
+            /// # Errors
+            ///
+            /// When the write fails or a hook refuses it.
+            pub async fn trash(&mut self) -> Result<(), $crate::error::TeamsError> {
+                if self.deleted_at.is_none() {
+                    laravel::model::update!(self {
+                        deleted_at: Some($crate::models::now())
+                    })
+                    .await?;
+                }
+                Ok(())
+            }
+
+            /// Brings a trashed row back (PHP `restore()`); a live row is left alone.
+            ///
+            /// # Errors
+            ///
+            /// When the write fails or a hook refuses it.
+            pub async fn restore(&mut self) -> Result<(), $crate::error::TeamsError> {
+                if self.deleted_at.is_some() {
+                    laravel::model::update!(self { deleted_at: None }).await?;
+                }
+                Ok(())
+            }
+
+            /// Deletes the row for good (PHP `forceDelete()`), as the generated `delete()` does.
+            ///
+            /// # Errors
+            ///
+            /// When the delete fails or a hook refuses it.
+            pub async fn force_delete(self) -> Result<(), $crate::error::TeamsError> {
+                self.delete().await?;
+                Ok(())
+            }
+        }
+    };
+}
+pub(crate) use soft_deletes;
+
 mod invite;
 mod join_request;
 mod member;

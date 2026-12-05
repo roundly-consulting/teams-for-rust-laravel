@@ -167,3 +167,78 @@ async fn a_host_model_points_at_its_current_team(app: Application) -> laravel::R
     assert_eq!(ada.team().await?.map(|team| team.id), Some(acme.id));
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn every_model_soft_deletes_like_the_php_twin(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let owner = reference(&user("owner").await?);
+    let mut team = teams()
+        .await?
+        .create_team(CreateTeam::new("Acme").owner(owner.clone()))
+        .await?;
+    let bob = reference(&user("bob").await?);
+    for_team(&team).members().add(&bob, "member").await?;
+
+    // Trashing a team keeps its memberships: it only leaves the live readers.
+    team.trash().await?;
+    assert!(team.is_trashed());
+    assert!(
+        Team::not_trashed()
+            .filter(Team::id.eq(team.id.clone()))
+            .first()
+            .await?
+            .is_none()
+    );
+    assert_eq!(Team::only_trashed().count().await?, 1);
+    assert_eq!(
+        Member::not_trashed()
+            .filter(Member::team_id.eq(team.id.clone()))
+            .count()
+            .await?,
+        2
+    );
+    team.restore().await?;
+    assert!(!team.is_trashed());
+    assert_eq!(Team::only_trashed().count().await?, 0);
+    assert!(
+        Team::not_trashed()
+            .filter(Team::id.eq(team.id.clone()))
+            .first()
+            .await?
+            .is_some()
+    );
+
+    // Each model: trash → only_trashed, restore → live, force_delete → gone.
+    let mut member = team.find_member(&bob).await?.ok_or_else(|| laravel::abort(500))?;
+    member.trash().await?;
+    assert_eq!(Member::only_trashed().count().await?, 1);
+    member.restore().await?;
+    assert_eq!(Member::only_trashed().count().await?, 0);
+    let mut invite = Invite::factory().create().await?;
+    invite.trash().await?;
+    assert_eq!(Invite::only_trashed().count().await?, 1);
+    invite.restore().await?;
+    invite.force_delete().await?;
+    assert_eq!(Invite::query().count().await?, 0);
+    let mut request = JoinRequest::factory().create().await?;
+    request.trash().await?;
+    request.trash().await?;
+    assert_eq!(JoinRequest::only_trashed().count().await?, 1);
+    request.force_delete().await?;
+    let mut definition = RoleDefinition::factory().create().await?;
+    definition.trash().await?;
+    assert_eq!(RoleDefinition::only_trashed().count().await?, 1);
+    definition.force_delete().await?;
+    let mut role = TeamRole::factory().create().await?;
+    role.trash().await?;
+    assert_eq!(TeamRole::only_trashed().count().await?, 1);
+    role.restore().await?;
+    role.force_delete().await?;
+
+    // Force-deleting the team removes it and, through the foreign keys, its memberships.
+    let id = team.id.clone();
+    team.force_delete().await?;
+    assert!(Team::query().filter(Team::id.eq(id.clone())).first().await?.is_none());
+    assert_eq!(Member::query().filter(Member::team_id.eq(id)).count().await?, 0);
+    Ok(())
+}

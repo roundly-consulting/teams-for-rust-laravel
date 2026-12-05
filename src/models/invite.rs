@@ -50,6 +50,8 @@ pub struct Invite {
     pub team: BelongsTo<Team>,
 }
 
+crate::models::soft_deletes!(Invite);
+
 impl Invite {
     /// Invites not revoked: PHP's default `Invite::query()`.
     pub fn not_trashed() -> Builder<Self> {
