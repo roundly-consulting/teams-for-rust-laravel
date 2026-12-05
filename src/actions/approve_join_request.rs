@@ -25,7 +25,8 @@ impl ApproveJoinRequest {
     ///
     /// # Errors
     ///
-    /// [`TeamsError::JoinRequestNotPending`] for a decided request, and the writes'.
+    /// [`TeamsError::JoinRequestNotPending`] for a decided request, or a pending one past its
+    /// `expires_at` (the expiry sweep declines it), and the writes'.
     pub async fn execute(
         &self,
         request: &JoinRequest,
@@ -37,6 +38,7 @@ impl ApproveJoinRequest {
             let claimed = JoinRequest::query()
                 .filter(JoinRequest::id.eq(request.id))
                 .filter(JoinRequest::status.eq(JoinRequestStatus::Pending))
+                .filter(JoinRequest::expires_at.is_null() | JoinRequest::expires_at.gt(now()))
                 .update()
                 .status(JoinRequestStatus::Approved)
                 .responded_by_type(Some(by.kind.clone()))

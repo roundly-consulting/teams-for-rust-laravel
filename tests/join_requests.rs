@@ -267,3 +267,38 @@ async fn a_trashed_team_seats_nobody(app: Application) -> laravel::Result<()> {
     assert!(!membership.remove_from_team().await?);
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_lapsed_pending_request_can_no_longer_be_decided(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let (admin, bob, carol) = (user("admin").await?, user("bob").await?, user("carol").await?);
+    let team = acme().await?;
+    let requests = for_team(&team).join_requests();
+    let lapsing = laravel::now().timestamp() + 1.hours();
+    let late = requests
+        .open_with(RequestToJoin::new(reference(&bob)).expires_at(lapsing))
+        .await?;
+    let also_late = requests
+        .open_with(RequestToJoin::new(reference(&carol)).expires_at(lapsing))
+        .await?;
+    app.travel(2.hours());
+    // Past its expiry, before the sweep ran: still `pending`, but neither decision takes it.
+    let approved = requests.approve(&late, &reference(&admin), None).await;
+    assert!(
+        matches!(approved, Err(TeamsError::JoinRequestNotPending { .. })),
+        "{approved:?}"
+    );
+    assert!(!team.has_member(&reference(&bob)).await?);
+    let denied = requests.deny(&also_late, &reference(&admin)).await;
+    assert!(
+        matches!(denied, Err(TeamsError::JoinRequestNotPending { .. })),
+        "{denied:?}"
+    );
+    for id in [late.id, also_late.id] {
+        assert_eq!(
+            JoinRequest::find(id).await?.map(|stored| stored.status),
+            Some(JoinRequestStatus::Pending)
+        );
+    }
+    Ok(())
+}

@@ -16,12 +16,14 @@ impl DenyJoinRequest {
     ///
     /// # Errors
     ///
-    /// [`TeamsError::JoinRequestNotPending`] for a decided request.
+    /// [`TeamsError::JoinRequestNotPending`] for a decided request, or a pending one past its
+    /// `expires_at` (the expiry sweep declines it).
     pub async fn execute(&self, request: &JoinRequest, by: &ModelRef) -> Result<JoinRequest, TeamsError> {
         let responder_id = host_key(by)?;
         let claimed = JoinRequest::query()
             .filter(JoinRequest::id.eq(request.id))
             .filter(JoinRequest::status.eq(JoinRequestStatus::Pending))
+            .filter(JoinRequest::expires_at.is_null() | JoinRequest::expires_at.gt(now()))
             .update()
             .status(JoinRequestStatus::Denied)
             .responded_by_type(Some(by.kind.clone()))
