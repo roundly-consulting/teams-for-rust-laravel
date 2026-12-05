@@ -476,12 +476,27 @@ fn permissions(names: &[String]) -> Vec<PermissionArg> {
 }
 
 tokio::task_local! {
-    static AMBIENT: (ModelRef, Vec<ModelRef>);
+    static AMBIENT: Ambient;
+}
+
+/// A user's ambient scopes and the team keys of the context they were computed for.
+#[derive(Debug, Clone)]
+struct Ambient {
+    user: ModelRef,
+    scopes: Vec<ModelRef>,
+    keys: Option<Vec<String>>,
+}
+
+fn context_keys() -> Option<Vec<String>> {
+    crate::context::keys().map(|keys| keys.iter().map(ToString::to_string).collect())
 }
 
 /// Runs `work` with `user`'s ambient permission scopes (the current team's governing teams it
 /// is an active member of): a scope-less gate check for `user` inside is scoped to them. The
-/// [`SetTeamContext`](crate::SetTeamContext) middleware wraps every request it sets a team for.
+/// [`SetTeamContext`](crate::SetTeamContext) middleware wraps every request it sets a team for,
+/// and [`run_as`](crate::run_as) computes them again for its team. Once the context moves to
+/// other teams (a `switch_to` inside), the scopes no longer apply: a scope-less check answers
+/// with no ambient scope rather than with the old team's grants.
 ///
 /// # Errors
 ///
@@ -491,15 +506,32 @@ pub async fn with_ambient_scopes<F: IntoFuture>(user: &ModelRef, work: F) -> Res
         (true, [team]) if !crate::context::is_multiple() => scopes_for(team, user).await?,
         _ => Vec::new(),
     };
-    Ok(AMBIENT.scope((user.clone(), scopes), work.into_future()).await)
+    let ambient = Ambient {
+        user: user.clone(),
+        scopes,
+        keys: context_keys(),
+    };
+    Ok(AMBIENT.scope(ambient, work.into_future()).await)
+}
+
+/// `work` with the ambient scopes of the current task's user recomputed for the current
+/// context (`run_as` calls it inside its scope); without ambient scopes, `work` as is.
+pub(crate) async fn rescoped<F: IntoFuture>(work: F) -> Result<F::Output, TeamsError> {
+    match AMBIENT.try_with(|ambient| ambient.user.clone()) {
+        Ok(user) => with_ambient_scopes(&user, work).await,
+        Err(_) => Ok(work.await),
+    }
 }
 
 /// The resolver the bridge registers with permissions: the ambient scopes of the user the
-/// current task's are for.
+/// current task's are for, while the context is still the one they were computed for.
 pub(crate) fn resolver() -> ScopeResolver {
     Arc::new(|user: &ModelRef, _ability: &str| {
         AMBIENT
-            .try_with(|(holder, scopes)| (holder == user && !scopes.is_empty()).then(|| scopes.clone()))
+            .try_with(|ambient| {
+                (ambient.user == *user && !ambient.scopes.is_empty() && ambient.keys == context_keys())
+                    .then(|| ambient.scopes.clone())
+            })
             .ok()
             .flatten()
     })

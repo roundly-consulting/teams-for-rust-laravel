@@ -20,8 +20,8 @@ impl RunAsTeam {
     ///
     /// # Errors
     ///
-    /// When the restored teams can't be read for the announcement; the work's own result is
-    /// returned as is.
+    /// With the permissions bridge, when the member's permission scopes for `team` can't be
+    /// read (the work doesn't run); the work's own result is returned as is.
     pub fn execute<F: IntoFuture>(&self, team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
         // Boxed at once, so nesting `run_as` calls doesn't nest whole copies of each other.
         let work = Box::pin(work.into_future());
@@ -37,7 +37,7 @@ impl RunAsTeam {
                 scope,
                 Box::pin(async move {
                     announce(vec![team], false).await;
-                    Ok(work.await)
+                    rescoped(work).await
                 }),
             )
             .await;
@@ -45,6 +45,17 @@ impl RunAsTeam {
             output
         }
     }
+}
+
+/// `work` with the permissions bridge's ambient scopes recomputed for the scope's team.
+#[cfg(feature = "permissions")]
+async fn rescoped<F: IntoFuture>(work: F) -> Result<F::Output, TeamsError> {
+    crate::bridge::rescoped(work).await
+}
+
+#[cfg(not(feature = "permissions"))]
+async fn rescoped<F: IntoFuture>(work: F) -> Result<F::Output, TeamsError> {
+    Ok(work.await)
 }
 
 /// The teams in context, in context order.

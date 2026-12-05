@@ -346,6 +346,43 @@ async fn the_ambient_scope_is_the_current_team_only(app: Application) -> laravel
     Ok(())
 }
 
+#[laravel::test(app = bridged)]
+async fn the_ambient_scope_follows_the_context_it_was_computed_for(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let Setup { user, team, other } = setup().await?;
+    let member = reference(&user);
+    for_team(&team)
+        .members()
+        .grant(&member)
+        .give_permission_to(["posts.edit"])
+        .await?;
+    let can = || async {
+        permissions_for_rust_laravel::gate::check_holder(Holder::roles(member.clone()), "posts.edit", None)
+            .await
+            .map(|verdict| verdict == Some(true))
+    };
+    let api = teams().await?;
+    api.switch_to(&team, Some(&member)).await?;
+    let (route, inside_other, after_switch) = with_ambient_scopes(&member, async {
+        let route = can().await?;
+        // Inside `run_as(other)`, a scope-less check answers for `other`, not the route's team.
+        let inside_other = teams_for_rust_laravel::run_as(&other, can()).await??;
+        // After a switch, the route team's grants no longer apply either.
+        api.switch_to(&other, Some(&member)).await?;
+        let after_switch = can().await?;
+        Ok::<_, laravel::Error>((route, inside_other, after_switch))
+    })
+    .await??;
+    assert!(route);
+    assert!(!inside_other);
+    assert!(!after_switch);
+    // And a team the member can edit in is answered inside its own `run_as`.
+    api.switch_to(&other, Some(&member)).await?;
+    let inside_team = with_ambient_scopes(&member, teams_for_rust_laravel::run_as(&team, can())).await???;
+    assert!(inside_team);
+    Ok(())
+}
+
 #[laravel::test(app = bridged_nested)]
 async fn the_ambient_scope_includes_the_teams_above(app: Application) -> laravel::Result<()> {
     let _ = &app;
