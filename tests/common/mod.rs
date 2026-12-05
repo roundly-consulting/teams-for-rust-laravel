@@ -64,6 +64,13 @@ impl ScopedToTeam for Project {
     const TEAM: laravel::model::Column<Self, TeamId> = Project::team_id;
 }
 
+// A scoped model may also point at its team through `BelongsToTeam`: its `switch_team_to` then
+// runs the write guard.
+impl BelongsToTeam for Project {
+    type TeamKey = TeamId;
+    const TEAM: laravel::model::Column<Self, TeamId> = Project::team_id;
+}
+
 impl Hooks for Project {
     async fn creating(draft: &mut Draft<Self>) -> laravel::Result<()> {
         stamp_team(draft).await

@@ -1,9 +1,7 @@
 //! The traits host models implement: a member ([`HasTeams`]) and a model pointing at a team
 //! ([`BelongsToTeam`]). Every write goes through [`teams()`](crate::teams), so a fake sees it.
 
-use laravel::db::Values;
-use laravel::model::{Column, Model};
-use package_toolkit_for_rust_laravel::database;
+use laravel::model::{Column, Model, UpdateBuilder};
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TeamsError;
@@ -148,21 +146,19 @@ pub trait BelongsToTeam: Model + Send + Sync + 'static {
         }
     }
 
-    /// Points it at `team` and saves, returning the saved row. A query-level write: on a
-    /// [`ScopedToTeam`](crate::ScopedToTeam) model, use `update!` instead, which runs the
-    /// write guard.
-    fn switch_team_to(&self, team: &Team) -> impl Future<Output = Result<Self, TeamsError>> + Send {
-        let key = Self::META.key.get(self).clone();
-        let team = team.id.clone();
+    /// Points it at `team` and saves, returning the saved row (PHP `associate` + `save()`): a
+    /// model write, so the model's hooks run (on a [`ScopedToTeam`](crate::ScopedToTeam) model,
+    /// [`guard_update`](crate::guard_update) refuses a move out of or into a team outside the
+    /// context), `updated_at` is touched and `Updated<Self>` fires.
+    fn switch_team_to(&self, team: &Team) -> impl Future<Output = Result<Self, TeamsError>> + Send
+    where
+        Self: Clone,
+    {
+        let mut model = self.clone();
+        let team = Self::TeamKey::holding(team.id.clone());
         async move {
-            database::query::<Self>()
-                .filter(Self::META.key.expr().eq(key.clone()))
-                .update_values(Values::new().set(Self::TEAM.name(), team))
-                .await?;
-            database::query::<Self>()
-                .find(key)
-                .await?
-                .ok_or_else(|| TeamsError::Framework(laravel::abort(404)))
+            UpdateBuilder::new(&mut model).set(Self::TEAM, team).await?;
+            Ok(model)
         }
     }
 }

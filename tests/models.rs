@@ -162,9 +162,42 @@ async fn a_host_model_points_at_its_current_team(app: Application) -> laravel::R
     let ada = user("ada").await?;
     assert!(ada.team().await?.is_none());
     let acme = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let events = laravel::event::fake();
     let ada = ada.switch_team_to(&acme).await?;
     assert_eq!(ada.current_team_id, Some(acme.id.clone()));
     assert_eq!(ada.team().await?.map(|team| team.id), Some(acme.id));
+    // A model write, as PHP's `save()`: the model's events fire.
+    events.assert_dispatched::<laravel::model::Updated<common::User>>();
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn switching_a_scoped_row_runs_the_write_guard(app: Application) -> laravel::Result<()> {
+    use teams_for_rust_laravel::BelongsToTeam;
+    let _ = &app;
+    let api = teams().await?;
+    let acme = api.create_team(CreateTeam::new("Acme")).await?;
+    let globex = api.create_team(CreateTeam::new("Globex")).await?;
+    let project = teams_for_rust_laravel::run_as(&acme, async {
+        laravel::model::create!(common::Project { name: "rocket", .. }).await
+    })
+    .await??;
+    // Moving a row into a team outside the context is refused, as `update!` refuses it.
+    let moved = teams_for_rust_laravel::run_as(&acme, project.switch_team_to(&globex)).await?;
+    assert!(moved.is_err(), "{moved:?}");
+    let stored = teams_for_rust_laravel::without_team_scope(common::Project::find(project.id)).await?;
+    assert_eq!(stored.map(|row| row.team_id), Some(acme.id.clone()));
+    // Without a context at all, too.
+    assert!(project.switch_team_to(&globex).await.is_err());
+    // Inside both teams' context it moves.
+    let bob = reference(&user("bob").await?);
+    for team in [&acme, &globex] {
+        for_team(team).members().add(&bob, "member").await?;
+    }
+    api.set_current_many(&[acme.clone(), globex.clone()], Some(&bob))
+        .await?;
+    let moved = project.switch_team_to(&globex).await?;
+    assert_eq!(moved.team_id, globex.id);
     Ok(())
 }
 
