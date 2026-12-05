@@ -1,7 +1,27 @@
 # Changelog
 
-All notable changes to `package-template-for-rust-laravel` are documented in this file. The format follows
+All notable changes to `teams-for-rust-laravel` are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
+
+### Added
+
+- Teams with owners, members, roles and permissions: the Rust twin of `teams-for-laravel` 2.4.0, on the
+  same tables (`teams.primary_key_type` bigint, uuid or ulid).
+- Single-use (or n-use) invites with an atomic accept, email matching, resend, revoke and pruning.
+- Join requests with open / request / invite-only policies, seat caps, expiry and optional approval rounds
+  through approvals-for-rust-laravel.
+- Nested teams with a depth limit, cycle guard and roles inherited down the tree.
+- Per-team data isolation: the `ScopedToTeam` read root that fails closed, write guards, the
+  `SetTeamContext` middleware, `run_as` / `without_context` / `without_team_scope`, and the team context in
+  queued jobs with an optional membership recheck.
+- Array, database and cached role providers, per-team role overrides, the permission registry and gate
+  helpers.
+- The `permissions` feature: team-scoped grants through permissions-for-rust-laravel.
+- Team settings (options), contacts, addresses and connections handles.
+- Commands `teams:roles`, `teams:permissions`, `teams:invites:prune`, `teams:invites:resend`,
+  `teams:members:prune`, `teams:members:expiring`, `teams:join-requests:prune`, `teams:join-requests:purge`,
+  `teams:policy` and `teams:doctor`.
+- `TeamsFake` with the PHP twin's assertions; English and Slovak messages.

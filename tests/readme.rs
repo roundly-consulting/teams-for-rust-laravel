@@ -1,62 +1,43 @@
 //! The README's usage example, run as written.
 
-use std::sync::Arc;
+mod common;
 
+use common::{Project, reference, user};
+use laravel::model::create;
 use laravel::testing::prelude::*;
-use package_template_for_rust_laravel::{
-    PackageTemplateApi, PackageTemplateFake, PackageTemplateServiceProvider, package_template,
-};
-use package_toolkit_for_rust_laravel::locale;
+use teams_for_rust_laravel::data::CreateTeam;
+use teams_for_rust_laravel::{TeamsError, for_team, invites, run_as, scoped, teams};
 
-fn create() -> Application {
-    testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider).create()
-}
-
-fn create_repeating() -> Application {
-    testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider)
-        .with_envs([("PACKAGE_TEMPLATE_REPEAT", "2")])
-        .create()
-}
-
-#[laravel::test(app = create)]
+#[laravel::test(app = common::create)]
 async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    assert_eq!(package_template().await?.greet("Ada").await?, "Hello, Ada!");
+    let (owner, ada, grace) = (
+        reference(&user("owner").await?),
+        reference(&user("ada").await?),
+        reference(&user("grace").await?),
+    );
 
-    locale::set("sk");
-    assert_eq!(package_template().await?.greet("Ada").await?, "Ahoj, Ada!");
+    let acme = teams()
+        .await?
+        .create_team(CreateTeam::new("Acme").owner(owner.clone()))
+        .await?;
+
+    // A single-use invite: the first accept seats the member, a second one is refused.
+    let invite = for_team(&acme).invites().create("member").await?;
+    invites().accept_code(&invite.code, &ada, None).await?;
+    assert!(invites().accept_code(&invite.code, &grace, None).await.is_err());
+
+    // Team-scoped rows: stamped on create, and read through `scoped`, which fails closed.
+    run_as(&acme, async { create!(Project { name: "Rocket", .. }).await }).await??;
+    let inside = run_as(&acme, async {
+        scoped::<Project>().await?.count().await.map_err(TeamsError::from)
+    })
+    .await??;
+    let outside = scoped::<Project>().await?.count().await?;
+    assert_eq!((inside, outside), (1, 0));
+
+    // Switching is checked against the membership.
+    teams().await?.switch_to(&acme, Some(&ada)).await?;
+    assert!(teams().await?.switch_to(&acme, Some(&grace)).await.is_err());
     Ok(())
-}
-
-#[laravel::test(app = create_repeating)]
-async fn the_greeting_repeats_as_configured(app: Application) -> laravel::Result<()> {
-    let _ = &app;
-    assert_eq!(package_template().await?.greet("Ada").await?, "Hello, Ada! Hello, Ada!");
-    Ok(())
-}
-
-#[laravel::test(app = create)]
-async fn the_fake_records_calls(app: Application) -> laravel::Result<()> {
-    let fake = Arc::new(PackageTemplateFake::default());
-    app.swap_as(fake.clone() as Arc<dyn PackageTemplateApi>);
-    fake.assert_nothing_greeted();
-
-    assert_eq!(package_template().await?.greet("Ada").await?, "greeted Ada");
-    fake.assert_greeted("Ada");
-    assert_eq!(fake.greeted(), vec!["Ada".to_owned()]);
-    Ok(())
-}
-
-#[test]
-#[should_panic(expected = "wasn't greeted")]
-fn the_fake_fails_on_a_missing_call() {
-    PackageTemplateFake::default().assert_greeted("Ada");
-}
-
-#[test]
-#[should_panic(expected = "PACKAGE_TEMPLATE_REPEAT")]
-fn an_out_of_range_setting_stops_the_app() {
-    let _ = testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider)
-        .with_envs([("PACKAGE_TEMPLATE_REPEAT", "9")])
-        .create();
 }

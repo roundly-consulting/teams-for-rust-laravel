@@ -1,0 +1,202 @@
+//! Roles: the array, database and cached providers, per-team overrides and the permission
+//! registry.
+
+mod common;
+
+use common::{reference, user};
+use laravel::testing::prelude::*;
+use teams_for_rust_laravel::data::{CreateTeam, DefineTeamRole};
+use teams_for_rust_laravel::events::TeamMemberRoleChanged;
+use teams_for_rust_laravel::{
+    CachedRoleProvider, Permission, Role, RoleDefinition, TeamRole, TeamsError, for_team, teams,
+};
+
+#[test]
+fn a_role_answers_for_its_permissions() {
+    let editor = Role::new("editor", "Editor", ["posts.edit", "posts.view"], "");
+    assert!(editor.has_permission("posts.edit"));
+    assert!(!editor.has_permission("posts.delete"));
+    assert!(editor.has_any_permission(&["posts.delete", "posts.view"]));
+    assert!(editor.has_all_permissions(&["posts.edit", "posts.view"]));
+    assert!(!editor.has_all_permissions(&["posts.edit", "posts.delete"]));
+    let admin = Role::new("admin", "Admin", ["*"], "");
+    assert!(admin.has_permission("anything.at.all"));
+    // Like PHP, only a bare `*` is a wildcard.
+    let posts = Role::new("posts", "Posts", ["posts.*"], "");
+    assert!(!posts.has_permission("posts.delete"));
+    assert!(!admin.has_permission(""));
+}
+
+#[laravel::test(app = common::create)]
+async fn roles_live_in_memory_by_default(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "Edits")
+        .await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.view")], "Views")
+        .await?;
+    let roles = api.roles().await?.all().await?;
+    assert_eq!(roles.len(), 1);
+    assert!(roles[0].has_permission("posts.view"));
+    assert!(RoleDefinition::query().get().await?.is_empty());
+    let registry = api.permissions().await?;
+    registry.register("posts.edit", "Edit posts", "Posts");
+    registry.group("Comments", ["comments.edit", "comments.delete"]);
+    assert_eq!(
+        registry.find("posts.edit").map(|permission| permission.group),
+        Some("Posts".to_owned())
+    );
+    assert_eq!(registry.all().len(), 3);
+    assert!(registry.find("nope").is_none());
+    Ok(())
+}
+
+fn database() -> Application {
+    common::create_with(&[("TEAMS_ROLES_PROVIDER", "database")])
+}
+
+fn cached() -> Application {
+    common::create_with(&[("TEAMS_ROLES_PROVIDER", "database"), ("TEAMS_ROLES_CACHE", "true")])
+}
+
+#[laravel::test(app = database)]
+async fn roles_can_live_in_the_database(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
+        .await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.view")], "Views")
+        .await?;
+    let rows = RoleDefinition::query().get().await?;
+    assert_eq!(rows.len(), 1);
+    let role = api
+        .roles()
+        .await?
+        .find("editor")
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert!(role.has_permission("posts.view"));
+    assert_eq!(role.description, "Views");
+    let from_roles = api.permissions().await?.from_roles().await?;
+    assert_eq!(
+        from_roles
+            .iter()
+            .map(|permission| permission.key.as_str())
+            .collect::<Vec<_>>(),
+        ["posts.view"]
+    );
+    Ok(())
+}
+
+#[laravel::test(app = cached)]
+async fn the_database_roles_can_be_cached(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
+        .await?;
+    assert_eq!(api.roles().await?.all().await?.len(), 1);
+    // Written behind the provider's back: the cache still answers until flushed.
+    laravel::model::create!(RoleDefinition {
+        key: "viewer".to_owned(),
+        name: "Viewer".to_owned(),
+        permissions: None,
+        description: String::new(),
+    })
+    .await?;
+    assert_eq!(api.roles().await?.all().await?.len(), 1);
+    CachedRoleProvider.flush().await?;
+    assert_eq!(api.roles().await?.all().await?.len(), 2);
+    // Registering through the provider flushes.
+    api.register_role("admin", "Admin", vec![Permission::from("*")], "")
+        .await?;
+    assert_eq!(api.roles().await?.all().await?.len(), 3);
+    Ok(())
+}
+
+fn per_team() -> Application {
+    common::create_with(&[("TEAMS_PER_TEAM_ROLES", "true")])
+}
+
+#[laravel::test(app = per_team)]
+async fn a_team_can_redefine_a_role_for_itself(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
+        .await?;
+    let (acme, globex) = (
+        api.create_team(CreateTeam::new("Acme")).await?,
+        api.create_team(CreateTeam::new("Globex")).await?,
+    );
+    let bob = reference(&user("bob").await?);
+    for team in [&acme, &globex] {
+        for_team(team).members().add(&bob, "editor").await?;
+    }
+    for_team(&acme)
+        .roles()
+        .define("editor", "Editor+", ["posts.edit", "posts.publish"], "")
+        .await?;
+    assert!(acme.member_has_permission(&bob, "posts.publish").await?);
+    assert!(!globex.member_has_permission(&bob, "posts.publish").await?);
+    assert!(teams_for_rust_laravel::gate::allows(&bob, &acme, "posts.publish").await?);
+    // Idempotent: a second define updates the row in place.
+    let again = api
+        .define_team_role(
+            &acme,
+            DefineTeamRole::new("editor", "Editor").permissions(["posts.view"]),
+        )
+        .await?;
+    assert_eq!(TeamRole::query().count().await?, 1);
+    assert_eq!(again.name, "Editor");
+    let roles = for_team(&acme).roles().all().await?;
+    assert_eq!(roles.len(), 1);
+    assert!(roles[0].has_permission("posts.view"));
+    for_team(&acme)
+        .roles()
+        .define("auditor", "Auditor", ["audit.read"], "Reads")
+        .await?;
+    assert_eq!(for_team(&acme).roles().all().await?.len(), 2);
+    assert_eq!(for_team(&globex).roles().all().await?.len(), 1);
+    assert!(for_team(&globex).roles().find("auditor").await?.is_none());
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn per_team_roles_are_off_by_default(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
+        .await?;
+    let acme = api.create_team(CreateTeam::new("Acme")).await?;
+    let bob = reference(&user("bob").await?);
+    for_team(&acme).members().add(&bob, "editor").await?;
+    for_team(&acme)
+        .roles()
+        .define("editor", "Editor+", ["posts.publish"], "")
+        .await?;
+    assert!(!acme.member_has_permission(&bob, "posts.publish").await?);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_owner_role_answers_through_the_registry(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let events = laravel::event::fake();
+    let api = teams().await?;
+    api.register_role("owner", "Owner", vec![Permission::from("*")], "")
+        .await?;
+    let owner = reference(&user("owner").await?);
+    let acme = api.create_team(CreateTeam::new("Acme").owner(owner.clone())).await?;
+    assert!(acme.member_has_permission(&owner, "billing.manage").await?);
+    let role = for_team(&acme)
+        .members()
+        .find(&owner)
+        .await?
+        .ok_or_else(|| laravel::abort(500))?
+        .resolved_role()
+        .await?;
+    assert_eq!(role.map(|role| role.name), Some("Owner".to_owned()));
+    let refused: Result<_, TeamsError> = for_team(&acme).members().change_role(&owner, "owner").await;
+    assert!(refused.is_ok());
+    events.assert_dispatched_times::<TeamMemberRoleChanged>(0);
+    Ok(())
+}

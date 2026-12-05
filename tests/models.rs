@@ -1,0 +1,169 @@
+//! The models' factories, query roots and helpers.
+
+mod common;
+
+use common::{reference, user};
+use laravel::testing::prelude::*;
+use teams_for_rust_laravel::data::CreateTeam;
+use teams_for_rust_laravel::{
+    Invite, JoinRequest, Member, RoleDefinition, Team, TeamRole, TeamsError, for_team, teams,
+};
+
+#[laravel::test(app = common::create)]
+async fn the_team_factory_and_helpers(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let owner = reference(&user("owner").await?);
+    let public = Team::factory().public().owned_by(&owner).create().await?;
+    let private = Team::factory().create().await?;
+    assert!(public.is_owned_by(&owner));
+    assert_eq!(public.owner(), Some(owner.clone()));
+    assert_eq!(private.owner(), None);
+    assert!(!public.is_trashed());
+    assert!(public.meta_map().is_empty());
+    let listed: Vec<_> = Team::public().get().await?.into_iter().map(|team| team.id).collect();
+    assert_eq!(listed, std::slice::from_ref(&public.id));
+
+    let team = teams()
+        .await?
+        .create_team(CreateTeam::new("Acme").owner(owner.clone()))
+        .await?;
+    let bob = reference(&user("bob").await?);
+    for_team(&team).members().add(&bob, "admin").await?;
+    assert_eq!(Team::with_member(&bob).await?.len(), 1);
+    assert!(team.has_member(&bob).await?);
+    assert!(team.has_active_member(&bob).await?);
+    assert!(team.member_has_role(&bob, "admin").await?);
+    assert!(!team.member_has_role(&bob, "owner").await?);
+    assert!(team.is_accessible_by(&bob).await?);
+    assert!(team.find_member(&bob).await?.is_some());
+    assert_eq!(team.members().count().await?, 2);
+    assert_eq!(team.invites().count().await?, 0);
+    assert_eq!(team.join_requests().count().await?, 0);
+    assert_eq!(team.team_roles().count().await?, 0);
+    assert_eq!(team.scoped_key("")?, format!("teams/{}", team.id));
+    assert_eq!(team.scoped_key("/files/")?, format!("teams/{}/files", team.id));
+    assert!(matches!(
+        team.scoped_key("files/../../secrets"),
+        Err(TeamsError::UnsafeScopedKey { .. })
+    ));
+    // Not nested: its own root, at depth 0.
+    assert!(team.parent().await?.is_none());
+    assert!(team.children().await?.is_empty());
+    assert_eq!(team.root().await?.id, team.id);
+    assert_eq!(team.depth().await?, 0);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_invite_factory_and_helpers(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let team = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let open = Invite::factory().in_team(&team).create().await?;
+    let lapsed = Invite::factory().in_team(&team).expired().create().await?;
+    let addressed = Invite::factory()
+        .in_team(&team)
+        .for_email(" Jane@Acme.test ")
+        .unlimited()
+        .create()
+        .await?;
+    assert_eq!(addressed.email.as_deref(), Some("jane@acme.test"));
+    assert!(lapsed.is_expired());
+    assert!(!open.is_expired());
+    assert!(!open.is_trashed());
+    assert!(open.invited_by().is_none());
+    assert!(open.meta_map().is_empty());
+    assert_eq!(open.remaining_seats(), Some(1));
+    assert!(open.has_remaining_seats());
+    assert_eq!(addressed.remaining_seats(), None);
+    assert_eq!(Invite::pending(Invite::not_trashed()).count().await?, 2);
+    assert_eq!(
+        Invite::for_email(Invite::not_trashed(), "JANE@acme.test")
+            .count()
+            .await?,
+        1
+    );
+    assert_eq!(open.load_team().await?.map(|team| team.id), Some(team.id.clone()));
+
+    let bob = reference(&user("bob").await?);
+    open.accept_by(&bob, None).await?;
+    let used = Invite::find(open.id).await?.ok_or_else(|| laravel::abort(500))?;
+    assert!(used.is_exhausted());
+    assert_eq!(used.consumed_seats(), 1);
+    assert_eq!(used.accepted_members().count().await?, 1);
+    let resent = addressed.resend().await?;
+    assert_ne!(resent.code, addressed.code);
+    assert!(resent.revoke().await?);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_member_factory_and_helpers(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let team = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let bob = reference(&user("bob").await?);
+    let carol = reference(&user("carol").await?);
+    let current = Member::factory().in_team(&team).of(&bob).role("admin").create().await?;
+    let lapsed = Member::factory().in_team(&team).of(&carol).expired().create().await?;
+    assert!(current.is_of(&bob));
+    assert_eq!(current.member(), bob);
+    assert!(current.is_active());
+    assert!(current.has_started());
+    assert!(!current.is_trashed());
+    assert!(current.meta_map().is_empty());
+    assert!(lapsed.is_expired());
+    assert!(!lapsed.is_active());
+    assert_eq!(Member::active(Member::not_trashed()).count().await?, 1);
+    assert_eq!(Member::expired(Member::not_trashed()).count().await?, 1);
+    assert_eq!(Member::upcoming(Member::not_trashed()).count().await?, 0);
+    assert_eq!(Member::expiring_within(Member::not_trashed(), 7).count().await?, 0);
+    assert_eq!(current.load_team().await?.map(|team| team.id), Some(team.id.clone()));
+    assert!(current.resolved_role().await?.is_none());
+    assert!(current.remove_from_team().await?);
+    assert!(!team.has_member(&bob).await?);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_join_request_and_role_factories(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let team = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let bob = reference(&user("bob").await?);
+    let request = JoinRequest::factory()
+        .in_team(&team)
+        .from_requester(&bob)
+        .create()
+        .await?;
+    assert_eq!(request.requester(), bob);
+    assert!(request.is_pending());
+    assert!(!request.is_expired());
+    assert!(request.responded_by().is_none());
+    assert!(request.meta_map().is_empty());
+    assert_eq!(request.reference().kind, "team_join_request");
+    assert_eq!(request.load_team().await?.map(|team| team.id), Some(team.id.clone()));
+    assert_eq!(JoinRequest::pending(JoinRequest::not_trashed()).count().await?, 1);
+    assert_eq!(
+        JoinRequest::expired_pending(JoinRequest::not_trashed()).count().await?,
+        0
+    );
+
+    let role = TeamRole::factory().in_team(&team).create().await?;
+    assert_eq!(TeamRole::not_trashed().count().await?, 1);
+    assert_eq!(role.to_role().key, role.key);
+    let global = RoleDefinition::factory().create().await?;
+    assert_eq!(RoleDefinition::not_trashed().count().await?, 1);
+    assert_eq!(global.to_role().key, global.key);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_host_model_points_at_its_current_team(app: Application) -> laravel::Result<()> {
+    use teams_for_rust_laravel::BelongsToTeam;
+    let _ = &app;
+    let ada = user("ada").await?;
+    assert!(ada.team().await?.is_none());
+    let acme = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let ada = ada.switch_team_to(&acme).await?;
+    assert_eq!(ada.current_team_id, Some(acme.id.clone()));
+    assert_eq!(ada.team().await?.map(|team| team.id), Some(acme.id));
+    Ok(())
+}

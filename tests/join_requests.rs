@@ -1,0 +1,179 @@
+//! Join requests: the policies, approval and denial, the approvals engine and housekeeping.
+
+mod common;
+
+use approvals_for_rust_laravel::GivesApprovals;
+use common::{reference, user};
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use teams_for_rust_laravel::data::{CreateTeam, RequestToJoin};
+use teams_for_rust_laravel::events::{JoinRequestApproved, JoinRequestCreated, JoinRequestDenied, JoinRequestExpired};
+use teams_for_rust_laravel::{
+    JoinPolicy, JoinRequest, JoinRequestStatus, Team, TeamsError, for_team, join_requests, teams,
+};
+
+async fn acme() -> Result<Team, TeamsError> {
+    teams().await?.create_team(CreateTeam::new("Acme")).await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_request_waits_for_a_decision(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let events = laravel::event::fake();
+    let (admin, bob) = (user("admin").await?, user("bob").await?);
+    let team = acme().await?;
+    let requests = for_team(&team).join_requests();
+    let request = requests.open(&reference(&bob)).await?;
+    events.assert_dispatched::<JoinRequestCreated>();
+    assert!(request.is_pending());
+    assert_eq!(request.requester(), reference(&bob));
+    let seat = requests.approve(&request, &reference(&admin), Some("admin")).await?;
+    assert_eq!(seat.role.as_deref(), Some("admin"));
+    events.assert_dispatched::<JoinRequestApproved>();
+    let stored = JoinRequest::find(request.id)
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(stored.status, JoinRequestStatus::Approved);
+    assert_eq!(stored.responded_by(), Some(reference(&admin)));
+    let again = requests.approve(&stored, &reference(&admin), None).await;
+    assert!(matches!(again, Err(TeamsError::JoinRequestNotPending { .. })));
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_denied_request_seats_nobody(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let events = laravel::event::fake();
+    let (admin, bob) = (user("admin").await?, user("bob").await?);
+    let team = acme().await?;
+    let other = teams().await?.create_team(CreateTeam::new("Globex")).await?;
+    let request = for_team(&team).join_requests().open(&reference(&bob)).await?;
+    let foreign = for_team(&other)
+        .join_requests()
+        .deny(&request, &reference(&admin))
+        .await;
+    assert!(matches!(foreign, Err(TeamsError::JoinRequestNotInTeam { .. })));
+    let denied = for_team(&team)
+        .join_requests()
+        .deny(&request, &reference(&admin))
+        .await?;
+    assert_eq!(denied.status, JoinRequestStatus::Denied);
+    events.assert_dispatched::<JoinRequestDenied>();
+    assert!(!for_team(&team).members().has(&reference(&bob)).await?);
+    // A denied requester may ask again.
+    let fresh = for_team(&team).join_requests().open(&reference(&bob)).await?;
+    assert_ne!(fresh.id, request.id);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_open_team_seats_requests_for_the_default_role(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (bob, carol, dave) = (user("bob").await?, user("carol").await?, user("dave").await?);
+    let team = acme().await?;
+    let settings = for_team(&team).settings();
+    settings.set_join_policy(JoinPolicy::Open).await?;
+    settings.set_default_member_role(Some("viewer")).await?;
+    let request = for_team(&team).join_requests().open(&reference(&bob)).await?;
+    assert_eq!(request.status, JoinRequestStatus::Approved);
+    let seat = team.find_member(&reference(&bob)).await?.and_then(|seat| seat.role);
+    assert_eq!(seat.as_deref(), Some("viewer"));
+    let other_role = for_team(&team)
+        .join_requests()
+        .open_with(RequestToJoin::new(reference(&carol)).role("admin"))
+        .await?;
+    assert!(other_role.is_pending());
+    settings.set_require_approval_to_join(true).await?;
+    assert!(
+        for_team(&team)
+            .join_requests()
+            .open(&reference(&dave))
+            .await?
+            .is_pending()
+    );
+    let already = for_team(&team).join_requests().open(&reference(&bob)).await;
+    assert!(matches!(already, Err(TeamsError::AlreadyMember { .. })));
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn lapsed_requests_are_declined_and_old_ones_pruned(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let events = laravel::event::fake();
+    let (bob, carol, admin) = (user("bob").await?, user("carol").await?, user("admin").await?);
+    let team = acme().await?;
+    let now = laravel::now().timestamp();
+    let lapsed = for_team(&team)
+        .join_requests()
+        .open_with(RequestToJoin::new(reference(&bob)).expires_at(now - 1.second()))
+        .await?;
+    assert!(lapsed.is_expired());
+    let live = for_team(&team)
+        .join_requests()
+        .open_with(RequestToJoin::new(reference(&carol)).expires_at(now + 1.hour()))
+        .await?;
+    assert_eq!(join_requests().expire().await?, 1);
+    events.assert_dispatched_times::<JoinRequestExpired>(1);
+    let declined = JoinRequest::find(lapsed.id).await?.ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(declined.status, JoinRequestStatus::Denied);
+    assert_eq!(declined.responded_by(), None);
+    assert_eq!(join_requests().expire().await?, 0);
+
+    for_team(&team).join_requests().deny(&live, &reference(&admin)).await?;
+    assert_eq!(join_requests().prune().await?, 0);
+    app.travel(31.days());
+    assert_eq!(join_requests().prune().await?, 2);
+    assert_eq!(JoinRequest::query().count().await?, 0);
+    Ok(())
+}
+
+fn with_approvals() -> Application {
+    common::create_with(&[("TEAMS_APPROVALS", "true")])
+}
+
+#[laravel::test(app = with_approvals)]
+async fn the_approvals_engine_decides_a_request(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (admin, bob, carol) = (user("admin").await?, user("bob").await?, user("carol").await?);
+    let team = acme().await?;
+    let requests = for_team(&team)
+        .join_requests()
+        .require_approval_from([reference(&admin)]);
+    let request = requests.open(&reference(&bob)).await?;
+    assert!(request.is_pending());
+    admin.approve(&request.reference(), None).await?;
+    let decided = JoinRequest::find(request.id)
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(decided.status, JoinRequestStatus::Approved);
+    assert_eq!(decided.responded_by(), Some(reference(&admin)));
+    assert!(for_team(&team).members().has_active(&reference(&bob)).await?);
+
+    let request = requests.open(&reference(&carol)).await?;
+    admin.reject(&request.reference(), Some("no".into())).await?;
+    let decided = JoinRequest::find(request.id)
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(decided.status, JoinRequestStatus::Denied);
+    assert!(!for_team(&team).members().has(&reference(&carol)).await?);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn without_the_engine_named_approvers_are_ignored(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (admin, bob) = (user("admin").await?, user("bob").await?);
+    let team = acme().await?;
+    let request = for_team(&team)
+        .join_requests()
+        .require_approval_from([reference(&admin)])
+        .open(&reference(&bob))
+        .await?;
+    // No round was opened, so an approval of the request decides nothing here.
+    admin.approve(&request.reference(), None).await?;
+    let stored = JoinRequest::find(request.id)
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    assert!(stored.is_pending());
+    Ok(())
+}

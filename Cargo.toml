@@ -1,31 +1,77 @@
 [package]
-name = "package-template-for-rust-laravel"
+name = "teams-for-rust-laravel"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Package Template for Laravel Rust."
+description = "Teams for Laravel Rust: members, roles, invites, join requests, nested teams and per-team data isolation."
 license = "MIT"
 authors = ["Andrej Mihaliak <andrej@mihaliak.com>"]
-repository = "https://github.com/roundly-consulting/package-template-for-rust-laravel"
-homepage = "https://roundly-consulting.com/open-source/docs/package-template-for-rust-laravel"
-documentation = "https://docs.rs/package-template-for-rust-laravel"
+repository = "https://github.com/roundly-consulting/teams-for-rust-laravel"
+homepage = "https://roundly-consulting.com/open-source/docs/teams-for-rust-laravel"
+documentation = "https://docs.rs/teams-for-rust-laravel"
 readme = "README.md"
-keywords = ["laravel", "laravel-rust"]
-categories = ["web-programming"]
+keywords = ["laravel", "laravel-rust", "teams", "multi-tenancy", "roles"]
+categories = ["web-programming", "database"]
 include = ["src/**", "resources/**", "Cargo.toml", "README.md", "LICENSE.md", "CHANGELOG.md"]
 
-# A crate with models and migrations adds the driver passthrough features and docs.rs metadata
-# (see the rust-laravel-package-developer skill, "Cargo.toml"), sets FEATURES: sqlite in both
-# workflows, and uncomments the PostgreSQL leg in run-tests.yml.
+[features]
+## Standalone builds, tests and docs.rs only: a database driver for `laravel-rust`. The host's own
+## driver feature completes the build.
+sqlite = [
+    "laravel-rust/database-sqlite",
+    "package-toolkit-for-rust-laravel/sqlite",
+    "addresses-for-rust-laravel/sqlite",
+    "approvals-for-rust-laravel/sqlite",
+    "connections-for-rust-laravel/sqlite",
+    "contacts-for-rust-laravel/sqlite",
+    "options-for-rust-laravel/sqlite",
+    "permissions-for-rust-laravel?/sqlite",
+]
+postgres = [
+    "laravel-rust/database-postgres",
+    "package-toolkit-for-rust-laravel/postgres",
+    "addresses-for-rust-laravel/postgres",
+    "approvals-for-rust-laravel/postgres",
+    "connections-for-rust-laravel/postgres",
+    "contacts-for-rust-laravel/postgres",
+    "options-for-rust-laravel/postgres",
+    "permissions-for-rust-laravel?/postgres",
+]
+mysql = [
+    "laravel-rust/database-mysql",
+    "package-toolkit-for-rust-laravel/mysql",
+    "addresses-for-rust-laravel/mysql",
+    "approvals-for-rust-laravel/mysql",
+    "connections-for-rust-laravel/mysql",
+    "contacts-for-rust-laravel/mysql",
+    "options-for-rust-laravel/mysql",
+    "permissions-for-rust-laravel?/mysql",
+]
+## The permissions-for-rust-laravel bridge (`TEAMS_PERMISSIONS_BRIDGE`).
+permissions = ["dep:permissions-for-rust-laravel"]
+
+[package.metadata.docs.rs]
+features = ["sqlite", "permissions"]
 
 [dependencies]
-laravel-rust = { version = "0.2", default-features = false }
-package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel" }
+addresses-for-rust-laravel = { version = "0.1", path = "../addresses-for-rust-laravel" }
+approvals-for-rust-laravel = { version = "0.1", path = "../approvals-for-rust-laravel" }
+connections-for-rust-laravel = { version = "0.1", path = "../connections-for-rust-laravel" }
+contacts-for-rust-laravel = { version = "0.1", path = "../contacts-for-rust-laravel" }
+enums-for-rust-laravel = { version = "0.1", path = "../enums-for-rust-laravel" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+laravel-rust = { version = "0.2", default-features = false, features = ["database"] }
+options-for-rust-laravel = { version = "0.1", path = "../options-for-rust-laravel" }
+package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel", features = ["database"] }
+permissions-for-rust-laravel = { version = "0.1", path = "../permissions-for-rust-laravel", optional = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [dev-dependencies]
-laravel-rust = { version = "0.2", default-features = false }
-testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel" }
+laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
+testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel", features = ["schema"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
