@@ -147,6 +147,34 @@ async fn ulid_keys_reach_every_team_column(app: Application) -> laravel::Result<
     Ok(())
 }
 
+/// The approvals round is keyed on the join request (a bigint row), not the team: a uuid team
+/// routes join requests through the approvals engine like a bigint one.
+fn uuid_approvals() -> Application {
+    common::create_with(&[
+        ("DATABASE_URL", &database_for("uuid")),
+        ("TEAMS_PRIMARY_KEY_TYPE", "uuid"),
+        ("TEAMS_APPROVALS", "true"),
+    ])
+}
+
+#[laravel::test(app = uuid_approvals)]
+async fn approvals_decide_join_requests_of_a_uuid_team(app: Application) -> laravel::Result<()> {
+    use approvals_for_rust_laravel::GivesApprovals;
+    let _ = &app;
+    let (admin, bob) = (user("admin").await?, user("bob").await?);
+    let team = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    assert!(matches!(team.id, TeamId::Uuid(_)));
+    let request = for_team(&team)
+        .join_requests()
+        .require_approval_from([reference(&admin)])
+        .open(&reference(&bob))
+        .await?;
+    assert!(request.is_pending());
+    admin.approve(&request.reference(), None).await?;
+    assert!(for_team(&team).members().has_active(&reference(&bob)).await?);
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn bigint_teams_reach_the_sibling_packages(app: Application) -> laravel::Result<()> {
     let _ = &app;
