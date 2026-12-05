@@ -303,9 +303,18 @@ async fn pruning_clears_spent_invites_and_old_members(app: Application) -> larav
         .create_with(CreateInvite::new("member").expires_at(now - 1.second()))
         .await?;
     for_team(&team).invites().create("member").await?;
+    // A revoked invite (trashed) that lapsed over a month ago goes too; a recently revoked one stays.
+    let revoked = for_team(&team)
+        .invites()
+        .create_with(CreateInvite::new("member").expires_at(now - (40 * 24).hours()))
+        .await?;
+    for_team(&team).invites().revoke(&revoked).await?;
+    let recently_revoked = for_team(&team).invites().create("member").await?;
+    for_team(&team).invites().revoke(&recently_revoked).await?;
     // Only invites lapsed for over a month go; a fresh lapse stays for the record.
-    assert_eq!(invites().prune().await?, 1);
+    assert_eq!(invites().prune().await?, 2);
     assert_eq!(Invite::not_trashed().count().await?, 2);
+    assert_eq!(Invite::only_trashed().count().await?, 1);
 
     for_team(&team)
         .members()
