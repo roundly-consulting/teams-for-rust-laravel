@@ -71,15 +71,7 @@ impl<U> SetTeamContext<U> {
 /// The team a route value names: a canonical integer for bigint keys, a uuid or ulid otherwise.
 /// A trashed team is not found.
 pub(crate) async fn bind(value: &str) -> laravel::Result<Option<Team>> {
-    let parsed: Option<TeamId> = match KeyType::configured() {
-        KeyType::BigInt => value
-            .parse::<i64>()
-            .ok()
-            .filter(|id| id.to_string() == value)
-            .map(TeamId::Int),
-        KeyType::Uuid | KeyType::Ulid => value.parse().ok().filter(|id| !matches!(id, TeamId::Int(_))),
-    };
-    let Some(id) = parsed else {
+    let Some(id) = TeamId::parse_as(value, KeyType::configured()) else {
         return Ok(None);
     };
     Team::not_trashed().filter(Team::id.eq(id)).first().await

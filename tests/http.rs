@@ -46,6 +46,76 @@ fn app() -> Application {
     routed(&[])
 }
 
+/// A database URL of its own for a key type's schema (see `tests/keys.rs`).
+fn database_for(kind: &str) -> String {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite::memory:".to_owned());
+    if url.starts_with("sqlite") {
+        return url;
+    }
+    let (base, query) = url
+        .split_once('?')
+        .map_or((url.as_str(), None), |(base, query)| (base, Some(query)));
+    let named = format!("{base}_{kind}");
+    query.map_or(named.clone(), |query| format!("{named}?{query}"))
+}
+
+fn uuid_routed() -> Application {
+    let url = database_for("uuid");
+    routed(&[("DATABASE_URL", &url), ("TEAMS_PRIMARY_KEY_TYPE", "uuid")])
+}
+
+fn ulid_routed() -> Application {
+    let url = database_for("ulid");
+    routed(&[("DATABASE_URL", &url), ("TEAMS_PRIMARY_KEY_TYPE", "ulid")])
+}
+
+/// Values a key column of the configured type can't hold are teams that don't exist: the deny
+/// status, never a database error (PostgreSQL refuses `uuid = 'abc'` outright).
+async fn malformed_keys_are_not_found(app: &Application, malformed: &[&str]) -> laravel::Result<()> {
+    let (bob, acme, _) = seeded().await?;
+    app.get(format!("/teams/{}/projects", acme.id))
+        .acting_as(&bob)
+        .await
+        .assert_ok()
+        .assert_see("rocket");
+    for value in malformed {
+        app.get(format!("/teams/{value}/projects"))
+            .acting_as(&bob)
+            .await
+            .assert_not_found();
+    }
+    Ok(())
+}
+
+#[laravel::test(app = uuid_routed)]
+async fn a_malformed_uuid_is_not_found(app: Application) -> laravel::Result<()> {
+    malformed_keys_are_not_found(
+        &app,
+        &[
+            "abc",
+            "42",
+            "01hzx3v5q8m2k7c4b9n6t1r0wa",
+            "0190f5e2-zzzz-7000-8000-000000000000",
+        ],
+    )
+    .await
+}
+
+#[laravel::test(app = ulid_routed)]
+async fn a_malformed_ulid_is_not_found(app: Application) -> laravel::Result<()> {
+    malformed_keys_are_not_found(
+        &app,
+        &[
+            "abc",
+            "42",
+            "0190f5e2-7b3c-7000-8000-000000000000",
+            "01hzx3v5q8m2k7c4b9n6t1r0wu",
+            "01hzx3v5q8m2k7c4b9n6t1r0w",
+        ],
+    )
+    .await
+}
+
 fn forbidding() -> Application {
     routed(&[("TEAMS_CONTEXT_DENY_STATUS", "403")])
 }

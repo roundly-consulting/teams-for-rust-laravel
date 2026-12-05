@@ -85,6 +85,19 @@ impl TeamId {
         }
     }
 
+    /// `value` as a key of `kind`, or `None` when a key column of that type can't hold it (PHP's
+    /// route binding): a canonical integer for `bigint`, a UUID for `uuid`, a 26-character
+    /// Crockford ULID for `ulid`. Asked anyway, PostgreSQL refuses the query outright.
+    #[must_use]
+    pub fn parse_as(value: &str, kind: KeyType) -> Option<Self> {
+        let parsed: Self = value.parse().ok()?;
+        match (kind, parsed) {
+            (KeyType::BigInt, parsed @ Self::Int(_)) | (KeyType::Uuid, parsed @ Self::Uuid(_)) => Some(parsed),
+            (KeyType::Ulid, Self::Text(text)) if is_ulid(&text) => Some(Self::Text(text)),
+            _ => None,
+        }
+    }
+
     /// The integer key, for the sibling packages that store team owners as bigint columns.
     #[must_use]
     pub const fn as_int(&self) -> Option<i64> {
@@ -122,6 +135,18 @@ impl fmt::Display for InvalidTeamId {
 }
 
 impl std::error::Error for InvalidTeamId {}
+
+/// A ULID as Symfony's `Ulid::isValid` reads one: 26 Crockford base32 characters, any case,
+/// the first at most `7` (the value fits 128 bits).
+fn is_ulid(text: &str) -> bool {
+    const ALPHABET: &str = "0123456789abcdefghjkmnpqrstvwxyz";
+    text.len() == 26
+        && text
+            .as_bytes()
+            .first()
+            .is_some_and(|first| (b'0'..=b'7').contains(first))
+        && text.chars().all(|c| ALPHABET.contains(c.to_ascii_lowercase()))
+}
 
 impl FromStr for TeamId {
     type Err = InvalidTeamId;
