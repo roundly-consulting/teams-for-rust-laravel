@@ -423,3 +423,40 @@ async fn host_models_see_their_teams(app: Application) -> laravel::Result<()> {
     assert!(!user("loner").await?.has_team().await?);
     Ok(())
 }
+
+fn starting_later() -> Application {
+    common::create_with(&[("TEAMS_MEMBERS_START_DATES", "true")])
+}
+
+/// A date after 2038-01-19 fits every expiry and start date. On MySQL, Laravel Rust's
+/// `timestamp()` is already a `DATETIME` column, so the port needs no counterpart of PHP's
+/// `0009_change_expiry_columns_to_datetime`; this pins it.
+#[laravel::test(app = starting_later)]
+async fn far_expiries_and_start_dates_are_stored(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (owner, bob, carol) = (user("owner").await?, user("bob").await?, user("carol").await?);
+    let team = acme(&owner).await?;
+    let far: laravel::time::Timestamp = "2040-01-01T00:00:00Z".parse().map_err(laravel::Error::from)?;
+    let member = for_team(&team)
+        .members()
+        .add_with(
+            AddMember::new(reference(&bob), "member")
+                .expires_at(far)
+                .starts_at(far - 1.hour()),
+        )
+        .await?;
+    assert_eq!(member.expires_at, Some(far));
+    let invite = for_team(&team)
+        .invites()
+        .create_with(CreateInvite::new("member").expires_at(far))
+        .await?;
+    assert_eq!(invite.expires_at, far);
+    let request = for_team(&team)
+        .join_requests()
+        .open_with(teams_for_rust_laravel::data::RequestToJoin::new(reference(&carol)).expires_at(far))
+        .await?;
+    assert_eq!(request.expires_at, Some(far));
+    let stored = Member::find(member.id).await?.ok_or_else(|| laravel::abort(500))?;
+    assert_eq!((stored.expires_at, stored.starts_at), (Some(far), Some(far - 1.hour())));
+    Ok(())
+}
