@@ -3,12 +3,13 @@
 use approvals_for_rust_laravel::events::ApprovalRequestResolved;
 use approvals_for_rust_laravel::{Approval, ApprovalStatus};
 use laravel::event::Event;
-use laravel::model::Model;
+use laravel::model::{Created, Deleted, Model, Updated};
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::config::TeamsConfig;
 use crate::error::TeamsError;
-use crate::models::JoinRequest;
+use crate::models::{JoinRequest, RoleDefinition};
+use crate::roles::CachedRoleProvider;
 
 /// Decides a join request whose approvals round resolved (PHP
 /// `SyncJoinRequestStatusFromApproval`): approved approves it, rejected denies it, by the actor
@@ -68,4 +69,29 @@ async fn sync(event: &ApprovalRequestResolved) -> Result<(), TeamsError> {
         Err(TeamsError::JoinRequestNotPending { .. }) | Ok(()) => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// Forgets the cached role map when a role definition is created, changed, trashed, restored or
+/// deleted (PHP `RoleDefinition`'s `saved` / `deleted` / `restored` hooks), so a revoked
+/// permission stops granting at once, however the row was written.
+pub(crate) async fn flush_roles_on_create(_event: Event<Created<RoleDefinition>>) -> laravel::Result<()> {
+    flush_roles().await
+}
+
+/// See [`flush_roles_on_create`].
+pub(crate) async fn flush_roles_on_update(_event: Event<Updated<RoleDefinition>>) -> laravel::Result<()> {
+    flush_roles().await
+}
+
+/// See [`flush_roles_on_create`].
+pub(crate) async fn flush_roles_on_delete(_event: Event<Deleted<RoleDefinition>>) -> laravel::Result<()> {
+    flush_roles().await
+}
+
+async fn flush_roles() -> laravel::Result<()> {
+    let config = TeamsConfig::current();
+    if !(config.uses_database_roles() && config.roles_cached()) {
+        return Ok(());
+    }
+    CachedRoleProvider.flush().await.map_err(TeamsError::into_framework)
 }

@@ -98,6 +98,9 @@ impl ServiceProvider for TeamsServiceProvider {
         app.instance(scoped);
         app.events()
             .listen(crate::listeners::sync_join_request_status_from_approval);
+        app.events().listen_at_dispatch(crate::listeners::flush_roles_on_create);
+        app.events().listen_at_dispatch(crate::listeners::flush_roles_on_update);
+        app.events().listen_at_dispatch(crate::listeners::flush_roles_on_delete);
         #[cfg(feature = "permissions")]
         {
             app.events().listen(crate::bridge::forget_removed_member_grants);

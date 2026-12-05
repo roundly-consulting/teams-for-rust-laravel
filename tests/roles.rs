@@ -95,7 +95,7 @@ async fn the_database_roles_can_be_cached(app: Application) -> laravel::Result<(
     api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
         .await?;
     assert_eq!(api.roles().await?.all().await?.len(), 1);
-    // Written behind the provider's back: the cache still answers until flushed.
+    // Written straight to the model: the cache forgets at once (PHP's `saved` hook).
     laravel::model::create!(RoleDefinition {
         key: "viewer".to_owned(),
         name: "Viewer".to_owned(),
@@ -103,13 +103,49 @@ async fn the_database_roles_can_be_cached(app: Application) -> laravel::Result<(
         description: String::new(),
     })
     .await?;
-    assert_eq!(api.roles().await?.all().await?.len(), 1);
+    assert_eq!(api.roles().await?.all().await?.len(), 2);
     CachedRoleProvider.flush().await?;
     assert_eq!(api.roles().await?.all().await?.len(), 2);
     // Registering through the provider flushes.
     api.register_role("admin", "Admin", vec![Permission::from("*")], "")
         .await?;
     assert_eq!(api.roles().await?.all().await?.len(), 3);
+    Ok(())
+}
+
+#[laravel::test(app = cached)]
+async fn editing_a_cached_role_definition_takes_effect_at_once(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let api = teams().await?;
+    let team = api.create_team(CreateTeam::new("Acme")).await?;
+    let bob = reference(&user("bob").await?);
+    api.register_role("editor", "Editor", vec![Permission::from("posts.edit")], "")
+        .await?;
+    for_team(&team).members().add(&bob, "editor").await?;
+    assert!(team.member_has_permission(&bob, "posts.edit").await?);
+    // An admin screen revokes the permission through the model.
+    let mut definition = RoleDefinition::not_trashed()
+        .filter(RoleDefinition::key.eq("editor"))
+        .first()
+        .await?
+        .ok_or_else(|| laravel::abort(500))?;
+    laravel::model::update!(definition {
+        permissions: Some(serde_json::json!([])),
+    })
+    .await?;
+    assert!(!team.member_has_permission(&bob, "posts.edit").await?);
+    // Trashing it drops the role at once too.
+    laravel::model::update!(definition {
+        permissions: Some(serde_json::json!(["posts.edit"])),
+    })
+    .await?;
+    assert!(team.member_has_permission(&bob, "posts.edit").await?);
+    definition.trash().await?;
+    assert!(!team.member_has_permission(&bob, "posts.edit").await?);
+    definition.restore().await?;
+    assert!(team.member_has_permission(&bob, "posts.edit").await?);
+    definition.force_delete().await?;
+    assert!(api.roles().await?.find("editor").await?.is_none());
     Ok(())
 }
 
