@@ -157,6 +157,44 @@ impl Team {
             .order_by(TeamRole::id)
     }
 
+    /// Seats `member` with `role`: `for_team(&team).members().add(..)` (PHP `addMember`).
+    ///
+    /// # Errors
+    ///
+    /// As [`TeamMembers::add`](crate::TeamMembers::add).
+    pub async fn add_member(&self, member: &ModelRef, role: &str) -> Result<Member, TeamsError> {
+        crate::for_team(self).members().add(member, role).await
+    }
+
+    /// Creates a single-use invite as `role`: `for_team(&team).invites().create(..)` (PHP
+    /// `invite`).
+    ///
+    /// # Errors
+    ///
+    /// As [`TeamInvites::create`](crate::TeamInvites::create).
+    pub async fn invite(&self, role: &str) -> Result<Invite, TeamsError> {
+        crate::for_team(self).invites().create(role).await
+    }
+
+    /// Defines (or redefines) the team's own `key` role, with `TEAMS_PER_TEAM_ROLES`:
+    /// `for_team(&team).roles().define(..)` (PHP `defineRole`).
+    ///
+    /// # Errors
+    ///
+    /// As [`TeamRoles::define`](crate::TeamRoles::define).
+    pub async fn define_role<P: Into<crate::Permission>>(
+        &self,
+        key: &str,
+        name: &str,
+        permissions: impl IntoIterator<Item = P>,
+        description: &str,
+    ) -> Result<TeamRole, TeamsError> {
+        crate::for_team(self)
+            .roles()
+            .define(key, name, permissions, description)
+            .await
+    }
+
     /// `member`'s membership row (an expired one included, a removed one not).
     ///
     /// # Errors

@@ -275,3 +275,25 @@ async fn every_model_soft_deletes_like_the_php_twin(app: Application) -> laravel
     assert_eq!(Member::query().filter(Member::team_id.eq(id)).count().await?, 0);
     Ok(())
 }
+
+fn per_team_roles() -> Application {
+    common::create_with(&[("TEAMS_PER_TEAM_ROLES", "true")])
+}
+
+#[laravel::test(app = per_team_roles)]
+async fn the_team_shortcuts_reach_the_handles(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let acme = teams().await?.create_team(CreateTeam::new("Acme")).await?;
+    let ada = reference(&user("ada").await?);
+    let role = acme
+        .define_role("reviewer", "Reviewer", ["posts.review"], "Reviews posts")
+        .await?;
+    assert_eq!(role.key, "reviewer");
+    let seat = acme.add_member(&ada, "reviewer").await?;
+    assert_eq!(seat.role.as_deref(), Some("reviewer"));
+    assert!(acme.member_has_permission(&ada, "posts.review").await?);
+    let invite = acme.invite("member").await?;
+    assert_eq!(invite.team_id, acme.id);
+    assert_eq!(invite.role, "member");
+    Ok(())
+}
