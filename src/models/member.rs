@@ -2,7 +2,7 @@
 
 use laravel::db::Builder;
 use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::{Span, Timestamp, ToSpan};
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
@@ -86,10 +86,15 @@ impl Member {
         query.filter(Self::expires_at.le(now()))
     }
 
-    /// Narrows `query` to active memberships lapsing within the next `days`.
+    /// Narrows `query` to active memberships lapsing within the next `days`. A window past the
+    /// calendar's end reaches every future expiry; a negative one matches nothing.
     pub fn expiring_within(query: Builder<Self>, days: i64) -> Builder<Self> {
         let start = now();
-        let end = after(days.days()).unwrap_or(start);
+        let end = Span::new()
+            .try_days(days)
+            .ok()
+            .and_then(|span| after(span).ok())
+            .unwrap_or(if days > 0 { Timestamp::MAX } else { start });
         Self::active(query).filter(Self::expires_at.between(start, end))
     }
 

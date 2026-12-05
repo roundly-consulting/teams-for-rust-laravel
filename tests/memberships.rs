@@ -342,6 +342,10 @@ async fn expiring_members_are_found_and_notified(app: Application) -> laravel::R
     assert_eq!(members().expiring(Some(30)).await?.len(), 2);
     assert_eq!(members().notify_expiring(Some(3)).await?.len(), 1);
     events.assert_dispatched_times::<MembershipExpiringSoon>(1);
+    // A window past the calendar's end lists everything still to lapse; a negative one, nothing.
+    assert_eq!(members().expiring(Some(10_000_000)).await?.len(), 2);
+    assert_eq!(members().expiring(Some(i64::MAX)).await?.len(), 2);
+    assert_eq!(members().expiring(Some(-5)).await?.len(), 0);
     Ok(())
 }
 
