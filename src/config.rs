@@ -122,7 +122,9 @@ pub struct TeamsConfig {
     pub gate_owner_ability: String,
 
     /// The queue connection for team notifications (`TEAMS_NOTIFY_CONNECTION`); blank is the
-    /// default connection.
+    /// default connection. The package sends no notification itself: the host's listeners
+    /// that turn team events into notifications queue them on
+    /// [`notification_connection`](Self::notification_connection), and `teams:doctor` names it.
     #[env("TEAMS_NOTIFY_CONNECTION", default = "")]
     pub notifications_queue_connection: String,
 
@@ -459,7 +461,8 @@ impl TeamsConfig {
         text(&self.gate_owner_ability, "owner")
     }
 
-    /// The notification queue connection, `None` for the default one.
+    /// The notification queue connection, `None` for the default one: queue the host's team
+    /// notifications on it (`.on_connection(..)`).
     #[must_use]
     pub fn notification_connection(&self) -> Option<String> {
         set(&self.notifications_queue_connection).map(str::to_owned)

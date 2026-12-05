@@ -175,6 +175,25 @@ async fn the_doctor_checks_keys_and_scopes(app: Application) -> laravel::Result<
         .assert_output_contains("projects")
         .assert_output_contains("unindexed_notes")
         .assert_error_output_contains("The team key is bigint everywhere.")
-        .assert_error_output_contains("1 team-scoped model(s) are not safe to query.");
+        .assert_error_output_contains("1 team-scoped model(s) are not safe to query.")
+        .assert_error_output_contains("Team notifications queue on the default connection.");
+    Ok(())
+}
+
+fn notifying() -> Application {
+    common::create_with(&[("TEAMS_NOTIFY_CONNECTION", "redis")])
+}
+
+#[laravel::test(app = notifying)]
+async fn the_doctor_names_the_notification_queue(app: Application) -> laravel::Result<()> {
+    assert_eq!(
+        teams_for_rust_laravel::TeamsConfig::current()
+            .notification_connection()
+            .as_deref(),
+        Some("redis")
+    );
+    app.command("teams:doctor")
+        .await
+        .assert_error_output_contains("Team notifications queue on [redis].");
     Ok(())
 }

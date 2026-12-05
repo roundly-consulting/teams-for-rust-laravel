@@ -246,6 +246,11 @@ pub async fn doctor(console: &mut Console) -> laravel::Result<u8> {
     let teams = api().await?;
     let keys = report_keys(console, &teams.team_keys().await?);
     let scopes = report_scopes(console, &teams.scoped_models().await?);
+    // PHP's `about` row: the host's own notification listeners queue on this connection.
+    match TeamsConfig::current().notification_connection() {
+        Some(connection) => console.info(format!("Team notifications queue on [{connection}].")),
+        None => console.info("Team notifications queue on the default connection."),
+    }
     Ok(u8::from(!(keys && scopes)))
 }
 
