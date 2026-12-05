@@ -51,7 +51,10 @@ jobs:
 
       - name: Execute tests without the permissions bridge
         working-directory: ${{ github.event.repository.name }}
-        run: cargo test --workspace --features sqlite
+        # The first run's test binaries go first: two full sets overflow the runner's disk.
+        run: |
+          cargo clean -p teams-for-rust-laravel
+          cargo test --workspace --features sqlite
 
   coverage:
     name: Coverage (90 % lines)
