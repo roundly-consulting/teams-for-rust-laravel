@@ -6,7 +6,7 @@ use crate::error::TeamsError;
 use crate::models::{Invite, before};
 
 /// Hard-deletes invites that lapsed over a month ago, revoked and used-up (trashed) ones
-/// included (PHP `PruneInvitesAction`, whose `forceDelete()` skips the soft-delete scope).
+/// included (PHP `PruneInvitesAction`, `withTrashed()->forceDelete()`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PruneInvites;
 
