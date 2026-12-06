@@ -735,7 +735,7 @@ fn response_op<'a>(request: &'a JoinRequest, by: Option<&'a ModelRef>) -> impl F
     }
 }
 
-/// The same host model: same type, same key (`"05"` is `5`).
+/// The same host model: same type, same key (`"5"` is `5`; `"05"` is neither).
 fn same(left: &ModelRef, right: &ModelRef) -> bool {
     left.kind == right.kind
         && match (crate::models::host_key(left), crate::models::host_key(right)) {

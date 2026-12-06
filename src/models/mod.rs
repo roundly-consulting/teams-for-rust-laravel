@@ -63,7 +63,7 @@ mod team_role;
 
 use laravel::time::tz::TimeZone;
 use laravel::time::{Span, Timestamp, ZonedDateTime};
-use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
+use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::{Map, Value};
 
 pub(crate) use invite::normalise_email as invite_email;
@@ -76,20 +76,17 @@ pub use team_role::{TeamRole, TeamRoleFactory};
 
 use crate::error::TeamsError;
 
-/// A host model's key as the bigint morph columns store it: `5`, `"5"` and `"05"` all name the
-/// row `5`; anything else (a uuid, `" 5"`, `"abc"`) is refused.
+/// A host model's key as the bigint morph columns store it: `5` and `"5"` name the row `5`;
+/// `"05"`, `"+5"`, `" 5"`, a uuid or `"abc"` are refused ([`ModelRef::int_key`]), so one row never
+/// answers to many keys.
 ///
 /// # Errors
 ///
-/// [`TeamsError::UnsupportedKey`] for a key that isn't an integer.
+/// [`TeamsError::UnsupportedKey`] for a key that isn't a canonical integer.
 pub fn host_key(model: &ModelRef) -> Result<i64, TeamsError> {
-    match &model.id {
-        RefKey::Int(id) => Some(*id),
-        RefKey::String(id) => (!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
-            .then(|| id.parse().ok())
-            .flatten(),
-    }
-    .ok_or_else(|| TeamsError::UnsupportedKey(format!("{}#{}", model.kind, model.id)))
+    model
+        .int_key()
+        .ok_or_else(|| TeamsError::UnsupportedKey(format!("{}#{}", model.kind, model.id)))
 }
 
 /// A stored host reference.

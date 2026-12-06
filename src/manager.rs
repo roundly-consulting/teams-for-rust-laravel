@@ -32,7 +32,9 @@ impl TeamsManager {
     ///
     /// # Errors
     ///
-    /// Never in practice; the work's own output comes back as is.
+    /// With the `permissions` feature, when the member's permission scopes can't be read through
+    /// the permissions bridge (the work then doesn't run); when the outer context's teams can't be
+    /// read back afterwards. The work's own output comes back as is.
     pub fn run_as<F: IntoFuture>(&self, team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
         RunAsTeam.execute(team, work)
     }

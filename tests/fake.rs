@@ -80,10 +80,11 @@ async fn it_records_and_still_performs(app: Application) -> laravel::Result<()> 
     fails(|| fake.assert_nothing_recorded());
 
     let handle = for_team(&team);
-    // "05" names the same member as 5.
+    // "05" is not a spelling of 5: it would let one member answer to many keys.
     let padded = ModelRef::new("user", format!("0{}", bob.id));
     handle.members().add(&bob, "member").await?;
-    fake.assert_member_added(&team, &padded, Some("member"));
+    fails(|| fake.assert_member_added(&team, &padded, Some("member")));
+    fake.assert_member_added(&team, &ModelRef::new("user", bob.id.to_string()), Some("member"));
     fake.assert_member_added(&team, &bob, None);
     fails(|| fake.assert_member_added(&team, &bob, Some("admin")));
     fake.assert_member_not_added(&team, &carol);

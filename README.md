@@ -32,12 +32,29 @@ Requires Rust 1.99 and Laravel Rust 0.2. Teams builds on
 [approvals](https://github.com/roundly-consulting/approvals-for-rust-laravel),
 [contacts](https://github.com/roundly-consulting/contacts-for-rust-laravel),
 [addresses](https://github.com/roundly-consulting/addresses-for-rust-laravel) and
-[connections](https://github.com/roundly-consulting/connections-for-rust-laravel); add the
-`permissions` feature for team-scoped grants.
+[connections](https://github.com/roundly-consulting/connections-for-rust-laravel), whose providers
+you register.
 
 ```bash
-cargo add teams-for-rust-laravel --features postgres   # or mysql, sqlite
+cargo add teams-for-rust-laravel
+cargo add options-for-rust-laravel
+cargo add approvals-for-rust-laravel
+cargo add contacts-for-rust-laravel
+cargo add addresses-for-rust-laravel
+cargo add connections-for-rust-laravel
 ```
+
+For team-scoped grants, add `permissions-for-rust-laravel` and switch on the `permissions` feature:
+
+```toml
+[dependencies]
+teams-for-rust-laravel = { version = "0.1", features = ["permissions"] }
+permissions-for-rust-laravel = "0.1"
+```
+
+Your app's own `laravel-rust` driver feature (`database-postgres`, `database-mysql` or
+`database-sqlite`) completes the build; the crate's driver features are for its standalone builds,
+tests and docs.rs only.
 
 ```rust
 Application::configure().with_providers(|providers| {

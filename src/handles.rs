@@ -134,7 +134,8 @@ impl TeamHandle {
     ///
     /// # Errors
     ///
-    /// Never in practice.
+    /// As [`run_as`](crate::run_as): a permissions-bridge read that fails (the work then doesn't
+    /// run), or the outer context's teams that can't be read back.
     pub fn run<F: IntoFuture>(&self, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
         crate::run_as(&self.team, work)
     }

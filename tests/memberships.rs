@@ -64,9 +64,25 @@ async fn adding_updates_an_active_member_in_place(app: Application) -> laravel::
     // Same role: nothing changes, nothing is announced.
     for_team(&team).members().add(&reference(&bob), "admin").await?;
     events.assert_dispatched_times::<TeamMemberRoleChanged>(1);
-    // The id "05" and 5 are one member.
-    let padded = ModelRef::new("user", format!("0{}", bob.id));
-    assert!(for_team(&team).members().has(&padded).await?);
+    // "5" and 5 are one member; "05", "+5" and " 5" are refused, never aliased.
+    assert!(
+        for_team(&team)
+            .members()
+            .has(&ModelRef::new("user", bob.id.to_string()))
+            .await?
+    );
+    for alias in [format!("0{}", bob.id), format!("+{}", bob.id), format!(" {}", bob.id)] {
+        assert!(
+            matches!(
+                for_team(&team)
+                    .members()
+                    .has(&ModelRef::new("user", alias.clone()))
+                    .await,
+                Err(TeamsError::UnsupportedKey(_))
+            ),
+            "{alias}"
+        );
+    }
     Ok(())
 }
 

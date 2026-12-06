@@ -155,9 +155,7 @@ impl FromStr for TeamId {
         if value.is_empty() {
             return Err(InvalidTeamId);
         }
-        if let Ok(id) = value.parse::<i64>()
-            && id.to_string() == value
-        {
+        if let Some(id) = package_toolkit_for_rust_laravel::reference::parse_int_key(value) {
             return Ok(Self::Int(id));
         }
         if value.len() == 36

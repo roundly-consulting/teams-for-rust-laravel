@@ -15,14 +15,10 @@ use crate::models::Team;
 ///
 /// # Errors
 ///
-/// Outside an application, or before the provider registered the API.
+/// [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication) outside a running
+/// application (never a panic), or the container's error before the provider registered the API.
 pub async fn teams() -> Result<Inject<dyn TeamsApi>, TeamsError> {
-    if laravel::context::Context::current().is_none() {
-        return Err(TeamsError::InvalidConfiguration(
-            "teams() needs a running application (register TeamsServiceProvider).".to_owned(),
-        ));
-    }
-    Ok(laravel::resolve::<dyn TeamsApi>().await?)
+    Ok(package_toolkit_for_rust_laravel::app::resolve::<dyn TeamsApi>().await?)
 }
 
 /// The API as an `Arc`.
@@ -59,7 +55,9 @@ pub const fn join_requests() -> JoinRequests {
 ///
 /// # Errors
 ///
-/// Never in practice; the work's own output comes back as is.
+/// With the `permissions` feature, when the member's permission scopes can't be read through the
+/// permissions bridge (the work then doesn't run); when the outer context's teams can't be read
+/// back afterwards. The work's own output comes back as is.
 pub fn run_as<F: IntoFuture>(team: &Team, work: F) -> impl Future<Output = Result<F::Output, TeamsError>> {
     crate::TeamsManager.run_as(team, work)
 }

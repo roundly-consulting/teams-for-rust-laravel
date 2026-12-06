@@ -96,6 +96,12 @@ pub use scoping::{
 pub use settings::{DefaultMemberRole, JoinPolicySetting, MaxSeats, RequireApprovalToJoin, TeamSettings};
 pub use traits::{BelongsToTeam, HasTeams};
 
+// Hosts pass members (`ModelRef`), implement the contracts such as `RoleProvider` (`async_trait`)
+// and read the enums' labels (`Helpers`) without adding the toolkit or the enums crate themselves.
+pub use enums_for_rust_laravel::Helpers;
+pub use package_toolkit_for_rust_laravel::async_trait;
+pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
+
 /// The translation namespace: `teams::errors.context_missing`.
 pub const NAMESPACE: &str = "teams";
 
