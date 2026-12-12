@@ -132,7 +132,7 @@ impl TeamsApi for TeamsManager {
         role: Option<&str>,
     ) -> Result<Member, TeamsError> {
         request_in(team, request)?;
-        ApproveJoinRequest::default().execute(request, by, role).await
+        Box::pin(ApproveJoinRequest::default().execute(request, by, role)).await
     }
 
     async fn deny_join_request(
@@ -158,7 +158,7 @@ impl TeamsApi for TeamsManager {
     }
 
     async fn transfer_ownership(&self, team: &Team, owner: &ModelRef) -> Result<Team, TeamsError> {
-        TransferOwnership::default().execute(team, owner).await
+        Box::pin(TransferOwnership::default().execute(team, owner)).await
     }
 
     async fn move_team(&self, team: &Team, parent: Option<&Team>) -> Result<Team, TeamsError> {

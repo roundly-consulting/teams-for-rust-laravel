@@ -9,7 +9,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             crate::schema::team_column(table, "team_id")
                 .references("teams")
                 .cascade_on_delete();
-            table.morphs("member");
+            crate::schema::host_morphs(table, "member", false);
             table.string("role").nullable();
             table
                 .foreign_id("accepted_invite_id")

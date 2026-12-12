@@ -7,6 +7,7 @@ use crate::config::TeamsConfig;
 use crate::data;
 use crate::error::TeamsError;
 use crate::events::{TeamMemberAdded, TeamMemberRoleChanged};
+use crate::key::HostKey;
 use crate::models::{Member, Team, host_key, meta};
 use crate::settings::TeamSettings;
 use crate::support::transaction;
@@ -148,7 +149,7 @@ async fn revive(mut existing: Member, input: &data::AddMember) -> Result<Member,
     Ok(existing)
 }
 
-async fn create_row(team: &Team, input: &data::AddMember, member_id: i64) -> Result<Member, TeamsError> {
+async fn create_row(team: &Team, input: &data::AddMember, member_id: HostKey) -> Result<Member, TeamsError> {
     let starts_at = if TeamsConfig::current().member_start_dates() {
         input.starts_at
     } else {
@@ -181,7 +182,7 @@ fn guard_start_date(input: &data::AddMember) -> Result<(), TeamsError> {
 }
 
 /// The membership row of `member`, trashed included, locked.
-async fn find(team: &Team, member: &ModelRef, member_id: i64) -> Result<Option<Member>, TeamsError> {
+async fn find(team: &Team, member: &ModelRef, member_id: HostKey) -> Result<Option<Member>, TeamsError> {
     Ok(Member::query()
         .filter(Member::team_id.eq(team.id.clone()))
         .filter(Member::member_type.eq(member.kind.clone()))
@@ -204,9 +205,9 @@ async fn guard_seat_limit(team: &Team) -> Result<(), TeamsError> {
     Ok(())
 }
 
-/// The team's seat cap. A uuid or ulid team can't hold settings: no cap.
+/// The team's seat cap. A team options can't key can't hold settings: no cap.
 async fn seat_limit(team: &Team) -> Result<Option<i64>, TeamsError> {
-    if team.id.as_int().is_none() {
+    if !crate::settings::owns_sibling_rows(team) {
         return Ok(None);
     }
     TeamSettings::new(team).max_seats().await

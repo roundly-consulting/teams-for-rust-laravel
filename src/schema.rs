@@ -58,3 +58,26 @@ pub fn team_scope<'a>(table: &'a mut Blueprint, name: &str, nullable: bool) -> &
     }
     column.index().references("teams")
 }
+
+/// A host morph pair (`{name}_type` + `{name}_id`, indexed together), its id typed as this build's
+/// [`HostKey`](crate::HostKey) (`TEAMS_KEY_TYPE`: the `uuid-keys` / `ulid-keys` feature).
+pub(crate) fn host_morphs(table: &mut Blueprint, name: &str, nullable: bool) {
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    if nullable {
+        table.nullable_morphs(name);
+    } else {
+        table.morphs(name);
+    }
+    #[cfg(feature = "uuid-keys")]
+    if nullable {
+        table.nullable_uuid_morphs(name);
+    } else {
+        table.uuid_morphs(name);
+    }
+    #[cfg(feature = "ulid-keys")]
+    if nullable {
+        table.nullable_ulid_morphs(name);
+    } else {
+        table.ulid_morphs(name);
+    }
+}

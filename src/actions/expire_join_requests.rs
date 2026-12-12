@@ -30,7 +30,7 @@ impl ExpireJoinRequests {
                 .update()
                 .status(JoinRequestStatus::Denied)
                 .responded_by_type(None::<String>)
-                .responded_by_id(None::<i64>)
+                .responded_by_id(None::<crate::key::HostKey>)
                 .responded_at(Some(now()))
                 .await?;
             if claimed == 0 {

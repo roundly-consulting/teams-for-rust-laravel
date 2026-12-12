@@ -7,7 +7,7 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
 use crate::error::TeamsError;
-use crate::key::TeamId;
+use crate::key::{HostKey, TeamId};
 use crate::models::{Invite, JoinRequest, Member, TeamRole, host, host_key, meta_map};
 
 /// A team: its name, owner, parent (nested teams) and free-form `meta`. Soft-deleted like the
@@ -30,7 +30,7 @@ pub struct Team {
     /// The owner's morph name.
     pub owner_type: Option<String>,
     /// The owner's key.
-    pub owner_id: Option<i64>,
+    pub owner_id: Option<HostKey>,
     /// Free-form data (`[]` when empty, as PHP's collection cast writes it).
     pub meta: Option<Value>,
     /// When it was created.

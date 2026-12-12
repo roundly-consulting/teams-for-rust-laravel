@@ -1,5 +1,14 @@
 //! The closed sets, the error statuses and the input builders.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use enums_for_rust_laravel::Helpers;
@@ -55,7 +64,7 @@ fn errors_map_to_http_statuses() {
         feature: "contacts",
         team: "abc".into(),
     };
-    assert!(unsupported.to_string().contains("TEAMS_PRIMARY_KEY_TYPE=bigint"));
+    assert!(unsupported.to_string().contains("TEAMS_PRIMARY_KEY_TYPE"));
     assert!(TeamsError::UnsupportedKey("abc".into()).to_string().contains("[abc]"));
 }
 

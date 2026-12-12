@@ -1,7 +1,5 @@
 //! Test helpers for a host's own tests (the PHP `Testing\Concerns\InteractsWithTeams`).
 
-use package_toolkit_for_rust_laravel::reference::ModelRef;
-
 use crate::actions::set_current_team::announce;
 use crate::context;
 use crate::error::TeamsError;
@@ -24,7 +22,7 @@ use crate::traits::HasTeams;
 ///
 /// None today; the signature leaves room for a failing announcement.
 pub async fn acting_in_team<U: HasTeams>(user: &U, team: &Team) -> Result<(), TeamsError> {
-    let member = ModelRef::new(U::META.morph, *U::META.key.get(user));
+    let member = user.team_member_ref();
     context::set(std::slice::from_ref(&team.id), false, Some(&member));
     announce(vec![team.clone()], false).await;
     Ok(())

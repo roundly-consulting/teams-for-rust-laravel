@@ -289,9 +289,207 @@ impl<'de> Deserialize<'de> for TeamId {
     }
 }
 
+#[cfg(all(feature = "ulid-keys", feature = "uuid-keys"))]
+compile_error!("enable one of the `ulid-keys` and `uuid-keys` features, not both");
+
+#[cfg(all(feature = "ulid-ids", feature = "uuid-ids"))]
+compile_error!("enable one of the `ulid-ids` and `uuid-ids` features, not both");
+
+/// A host model's key (a member, owner, inviter, requester or responder) as the `*_id` morph
+/// columns store it: an integer, or a ULID / UUID with the `ulid-keys` / `uuid-keys` feature
+/// (`TEAMS_KEY_TYPE`). Chosen at build time, because a model's field types can't follow runtime
+/// config.
+#[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+pub type HostKey = i64;
+/// A host model's key (the `ulid-keys` feature).
+#[cfg(feature = "ulid-keys")]
+pub type HostKey = laravel::str::Ulid;
+/// A host model's key (the `uuid-keys` feature).
+#[cfg(feature = "uuid-keys")]
+pub type HostKey = laravel::str::Uuid;
+
+/// The key factories give a host reference when told none: `1`, or the nil UUID / ULID.
+#[must_use]
+pub(crate) fn first_host_key() -> HostKey {
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    {
+        1
+    }
+    #[cfg(any(feature = "ulid-keys", feature = "uuid-keys"))]
+    {
+        HostKey::default()
+    }
+}
+
+/// The host key type this build stores (`bigint`, `ulid` or `uuid`): what `TEAMS_KEY_TYPE` must
+/// say.
+#[must_use]
+pub const fn host_key_type() -> &'static str {
+    if cfg!(feature = "ulid-keys") {
+        "ulid"
+    } else if cfg!(feature = "uuid-keys") {
+        "uuid"
+    } else {
+        "bigint"
+    }
+}
+
+/// The host key type in an error message: `integer`, `UUID` or `ULID`.
+#[must_use]
+pub(crate) const fn described_host_key() -> &'static str {
+    if cfg!(feature = "ulid-keys") {
+        "ULID"
+    } else if cfg!(feature = "uuid-keys") {
+        "UUID"
+    } else {
+        "integer"
+    }
+}
+
+/// The team key type the sibling crates (options, contacts, the permissions scopes) store in
+/// this build: `bigint`, or `uuid` / `ulid` with the `uuid-ids` / `ulid-ids` feature. Without one
+/// of those, `TEAMS_PRIMARY_KEY_TYPE` may be anything; with one, it must say the same.
+#[must_use]
+pub const fn sibling_team_key_type() -> &'static str {
+    if cfg!(feature = "ulid-ids") {
+        "ulid"
+    } else if cfg!(feature = "uuid-ids") {
+        "uuid"
+    } else {
+        "bigint"
+    }
+}
+
+/// `key` as this build's host key, only in a canonical spelling, so one row never answers to many
+/// keys: an integer as `5` or `"5"` (never `"05"`, `"+5"` or `" 5"`), a UUID in its lowercase
+/// hyphenated form, a ULID in its 26 characters all upper case (as it is stored) or all lower case
+/// (as PHP's `HasUlids` writes it), never mixed.
+#[must_use]
+pub(crate) fn parse_host_key(key: &RefKey) -> Option<HostKey> {
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    {
+        key.as_int()
+    }
+    #[cfg(feature = "uuid-keys")]
+    {
+        match key {
+            RefKey::String(text) => text.parse::<HostKey>().ok().filter(|id| id.to_string() == *text),
+            RefKey::Int(_) => None,
+        }
+    }
+    #[cfg(feature = "ulid-keys")]
+    {
+        match key {
+            RefKey::String(text) if *text == text.to_ascii_uppercase() || *text == text.to_ascii_lowercase() => text
+                .parse::<HostKey>()
+                .ok()
+                .filter(|id| id.to_string().eq_ignore_ascii_case(text)),
+            _ => None,
+        }
+    }
+}
+
+/// A stored host key as the reference key a model carries.
+#[must_use]
+#[allow(clippy::trivially_copy_pass_by_ref)] // `Copy` only under the default (integer) build
+pub(crate) fn host_ref_key(id: &HostKey) -> RefKey {
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    {
+        RefKey::Int(*id)
+    }
+    #[cfg(any(feature = "ulid-keys", feature = "uuid-keys"))]
+    {
+        RefKey::String(id.to_string())
+    }
+}
+
+/// `team`'s key as the sibling crates store a team owner in this build ([`sibling_team_key_type`]),
+/// or `None` when they can't hold it: an integer team in the default build, a UUID team with
+/// `uuid-ids`, a ULID team (upper case, as the siblings store ULIDs) with `ulid-ids`.
+#[must_use]
+pub(crate) fn sibling_team_key(team: &TeamId) -> Option<RefKey> {
+    match (sibling_team_key_type(), team) {
+        ("bigint", TeamId::Int(id)) => Some(RefKey::Int(*id)),
+        ("uuid", TeamId::Uuid(id)) => Some(RefKey::String(id.hyphenated().to_string())),
+        ("ulid", TeamId::Text(text)) if is_ulid(text) => Some(RefKey::String(text.to_ascii_uppercase())),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    #[test]
+    fn integer_host_keys_are_canonical() {
+        assert_eq!(parse_host_key(&RefKey::Int(7)), Some(7));
+        assert_eq!(parse_host_key(&RefKey::String("7".into())), Some(7));
+        for spelling in ["05", "+5", " 5", "abc", "9223372036854775808"] {
+            assert_eq!(parse_host_key(&RefKey::String(spelling.into())), None, "{spelling}");
+        }
+        assert_eq!(host_ref_key(&9), RefKey::Int(9));
+        assert_eq!((host_key_type(), described_host_key()), ("bigint", "integer"));
+    }
+
+    #[cfg(feature = "uuid-keys")]
+    #[test]
+    fn uuid_host_keys_are_canonical() {
+        let spelled = "0193b6a2-6f1e-7c3a-9d2b-4c5e6f708192";
+        let parsed = parse_host_key(&RefKey::String(spelled.into()));
+        assert_eq!(parsed.map(|id| id.to_string()).as_deref(), Some(spelled));
+        assert_eq!(parse_host_key(&RefKey::String(spelled.to_uppercase())), None);
+        assert_eq!(parse_host_key(&RefKey::Int(5)), None);
+        assert_eq!(parsed.map(|id| host_ref_key(&id)), Some(RefKey::String(spelled.into())));
+        assert_eq!((host_key_type(), described_host_key()), ("uuid", "UUID"));
+    }
+
+    #[cfg(feature = "ulid-keys")]
+    #[test]
+    fn ulid_host_keys_are_canonical() {
+        let spelled = "01HZY3M5Q8V2N4K6R9T0W1X2Y3";
+        let parsed = parse_host_key(&RefKey::String(spelled.into()));
+        assert_eq!(parsed.map(|id| id.to_string()).as_deref(), Some(spelled));
+        assert_eq!(parse_host_key(&RefKey::String(spelled.to_lowercase())), parsed);
+        assert_eq!(
+            parse_host_key(&RefKey::String("01HZY3M5Q8V2N4K6R9T0W1x2y3".into())),
+            None
+        );
+        assert_eq!(parse_host_key(&RefKey::Int(5)), None);
+        assert_eq!(parsed.map(|id| host_ref_key(&id)), Some(RefKey::String(spelled.into())));
+        assert_eq!((host_key_type(), described_host_key()), ("ulid", "ULID"));
+    }
+
+    #[test]
+    fn sibling_team_keys_follow_the_build() {
+        let uuid_team: TeamId = "0191f8b0-0000-7000-8000-000000000001".parse().unwrap_or(TeamId::Int(0));
+        let ulid_team_key = TeamId::Text("01j9zq0v3c8y9xg3c2w1h4t6kb".to_owned());
+        let int = TeamId::Int(7);
+        match sibling_team_key_type() {
+            "uuid" => {
+                assert_eq!(
+                    sibling_team_key(&uuid_team),
+                    Some(RefKey::String("0191f8b0-0000-7000-8000-000000000001".into()))
+                );
+                assert_eq!((sibling_team_key(&int), sibling_team_key(&ulid_team_key)), (None, None));
+            }
+            "ulid" => {
+                assert_eq!(
+                    sibling_team_key(&ulid_team_key),
+                    Some(RefKey::String("01J9ZQ0V3C8Y9XG3C2W1H4T6KB".into()))
+                );
+                assert_eq!((sibling_team_key(&int), sibling_team_key(&uuid_team)), (None, None));
+                assert_eq!(sibling_team_key(&TeamId::Text("abc".into())), None);
+            }
+            _ => {
+                assert_eq!(sibling_team_key(&int), Some(RefKey::Int(7)));
+                assert_eq!(
+                    (sibling_team_key(&uuid_team), sibling_team_key(&ulid_team_key)),
+                    (None, None)
+                );
+            }
+        }
+    }
 
     #[test]
     fn text_keys_read_canonically() {

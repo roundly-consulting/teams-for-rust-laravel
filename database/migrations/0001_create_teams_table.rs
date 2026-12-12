@@ -8,7 +8,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             crate::schema::primary_key(table);
             table.string("name");
             table.boolean("is_public").default("0");
-            table.nullable_morphs("owner");
+            crate::schema::host_morphs(table, "owner", true);
             table.jsonb("meta").nullable();
             table.timestamps();
             table.soft_deletes();

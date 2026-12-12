@@ -1,6 +1,15 @@
 //! Per-team data isolation: the read root fails closed, writes stay in the team, and nothing an
 //! unscoped caller can reach through the package leaks another team's rows.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use common::{Project, reference, user};

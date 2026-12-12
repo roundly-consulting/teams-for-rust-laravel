@@ -1,5 +1,14 @@
 //! The route middleware, the `UniqueInTeam` rule, the gate helpers and the wire: no class names.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use common::{Project, User, reference, user};

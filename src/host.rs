@@ -7,16 +7,16 @@ use std::pin::Pin;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use laravel::db::col;
-use laravel::model::Model;
 use package_toolkit_for_rust_laravel::database;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TeamsError;
+use crate::key::HostKey;
 use crate::models::host_key;
 use crate::traits::HasTeams;
 
 type Boxed<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
-type ExistsFn = fn(i64) -> Boxed<bool>;
+type ExistsFn = fn(HostKey) -> Boxed<bool>;
 
 /// Every registered member model, by morph name (a container service).
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl fmt::Debug for HostModels {
 
 impl HostModels {
     /// Registers the member model `M`.
-    pub fn member<M: HasTeams + Model<Key = i64>>(&self) {
+    pub fn member<M: HasTeams>(&self) {
         self.exists
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -66,7 +66,7 @@ impl HostModels {
     }
 }
 
-fn exists<M: HasTeams + Model<Key = i64>>(id: i64) -> Boxed<bool> {
+fn exists<M: HasTeams>(id: HostKey) -> Boxed<bool> {
     Box::pin(async move {
         let query = database::query::<M>();
         let query = match M::DELETED_AT {

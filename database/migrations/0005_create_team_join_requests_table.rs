@@ -9,12 +9,12 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             crate::schema::team_column(table, "team_id")
                 .references("teams")
                 .cascade_on_delete();
-            table.morphs("requester");
+            crate::schema::host_morphs(table, "requester", false);
             table.string("requested_role").nullable();
             table.string("status").default("pending").index();
             table.text("message").nullable();
             table.jsonb("meta").nullable();
-            table.nullable_morphs("responded_by");
+            crate::schema::host_morphs(table, "responded_by", true);
             table.timestamp("responded_at").nullable();
             table.timestamp("expires_at").nullable().index();
             table.timestamps();

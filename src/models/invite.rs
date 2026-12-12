@@ -7,7 +7,7 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
 use crate::error::TeamsError;
-use crate::key::TeamId;
+use crate::key::{HostKey, TeamId};
 use crate::models::{Member, Team, after, before, host, meta_map, now};
 
 /// An invite: a random code, the role it seats people in, an optional target email, a seat
@@ -28,7 +28,7 @@ pub struct Invite {
     /// The inviter's morph name.
     pub invited_by_type: Option<String>,
     /// The inviter's key.
-    pub invited_by_id: Option<i64>,
+    pub invited_by_id: Option<HostKey>,
     /// Free-form data.
     pub meta: Option<Value>,
     /// Seats taken.

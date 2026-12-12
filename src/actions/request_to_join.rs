@@ -130,10 +130,10 @@ struct Settings {
 }
 
 impl Settings {
-    /// A uuid or ulid team can't hold settings: the package defaults apply.
+    /// A team options can't key can't hold settings: the package defaults apply.
     async fn read(team: &Team) -> Result<Self, TeamsError> {
         let fallback = TeamsConfig::current().default_role();
-        if team.id.as_int().is_none() {
+        if !crate::settings::owns_sibling_rows(team) {
             return Ok(Self {
                 policy: JoinPolicy::Request,
                 requires_approval: false,

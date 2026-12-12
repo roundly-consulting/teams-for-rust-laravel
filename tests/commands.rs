@@ -1,5 +1,14 @@
 //! The console commands: same names, arguments and messages as the PHP twin's.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use common::{reference, user};

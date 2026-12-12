@@ -55,9 +55,23 @@ impl Setting for RequireApprovalToJoin {
     }
 }
 
-/// A team as the owner of sibling-package rows (options, contacts, addresses, connections),
-/// whose owner columns are bigint: a uuid or ulid team can't own them.
+/// A team as the owner of sibling-package rows (options, contacts, the permissions scopes), whose
+/// owner columns hold integers, or UUIDs / ULIDs with the `uuid-ids` / `ulid-ids` feature
+/// ([`sibling_team_key_type`](crate::sibling_team_key_type)): another team can't own them.
 pub(crate) fn owner_ref(team: &Team, feature: &'static str) -> Result<ModelRef, TeamsError> {
+    match crate::key::sibling_team_key(&team.id) {
+        Some(id) => Ok(ModelRef::new(Team::META.morph, id)),
+        None => Err(TeamsError::UnsupportedTeamKey {
+            feature,
+            team: team.id.to_string(),
+        }),
+    }
+}
+
+/// A team as the owner of addresses or connections rows, which stay integer-keyed in every build:
+/// contacts keys its own address and connection rows by its integer ids, so neither crate can
+/// take another key type while contacts is in the build.
+pub(crate) fn integer_owner_ref(team: &Team, feature: &'static str) -> Result<ModelRef, TeamsError> {
     match team.id.as_int() {
         Some(id) => Ok(ModelRef::new(Team::META.morph, id)),
         None => Err(TeamsError::UnsupportedTeamKey {
@@ -65,6 +79,11 @@ pub(crate) fn owner_ref(team: &Team, feature: &'static str) -> Result<ModelRef, 
             team: team.id.to_string(),
         }),
     }
+}
+
+/// Whether `team` can own sibling-package rows in this build ([`owner_ref`]).
+pub(crate) fn owns_sibling_rows(team: &Team) -> bool {
+    crate::key::sibling_team_key(&team.id).is_some()
 }
 
 /// A team's settings: `teams().for_team(&team).settings()`.

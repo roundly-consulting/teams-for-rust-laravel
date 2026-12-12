@@ -1,6 +1,15 @@
 //! `TEAMS_PRIMARY_KEY_TYPE`: uuid and ulid team keys reach every team column, and the doctor
 //! checks them.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use common::{Project, reference, user};

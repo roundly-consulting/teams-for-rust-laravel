@@ -75,23 +75,30 @@ pub use team::{Team, TeamFactory};
 pub use team_role::{TeamRole, TeamRoleFactory};
 
 use crate::error::TeamsError;
+use crate::key::HostKey;
 
-/// A host model's key as the bigint morph columns store it: `5` and `"5"` name the row `5`;
-/// `"05"`, `"+5"`, `" 5"`, a uuid or `"abc"` are refused ([`ModelRef::int_key`]), so one row never
-/// answers to many keys.
+/// A host model's key as the morph columns store it ([`HostKey`], `TEAMS_KEY_TYPE`), in a
+/// canonical spelling only: `5` and `"5"` name the row `5`; `"05"`, `"+5"`, `" 5"` or a key of
+/// another type are refused, so one row never answers to many keys.
 ///
 /// # Errors
 ///
-/// [`TeamsError::UnsupportedKey`] for a key that isn't a canonical integer.
-pub fn host_key(model: &ModelRef) -> Result<i64, TeamsError> {
-    model
-        .int_key()
+/// [`TeamsError::UnsupportedKey`] for a key that isn't one this build stores.
+pub fn host_key(model: &ModelRef) -> Result<HostKey, TeamsError> {
+    crate::key::parse_host_key(&model.id)
         .ok_or_else(|| TeamsError::UnsupportedKey(format!("{}#{}", model.kind, model.id)))
 }
 
 /// A stored host reference.
-pub(crate) fn host(kind: &str, id: i64) -> ModelRef {
-    ModelRef::new(kind.to_owned(), id)
+pub(crate) fn host(kind: &str, id: HostKey) -> ModelRef {
+    ModelRef::new(kind.to_owned(), crate::key::host_ref_key(&id))
+}
+
+/// `model` with its key in the stored spelling (a lower-case ULID becomes upper case), for the
+/// sibling crates that accept only that spelling. A key this build can't store stays as it is.
+#[cfg_attr(not(feature = "permissions"), allow(dead_code))]
+pub(crate) fn canonical_host(model: &ModelRef) -> ModelRef {
+    host_key(model).map_or_else(|_| model.clone(), |id| host(&model.kind, id))
 }
 
 /// A `meta` value as PHP's `collection` cast writes it: `[]` when empty, an object otherwise.

@@ -52,6 +52,14 @@ teams-for-rust-laravel = { version = "0.1", features = ["permissions"] }
 permissions-for-rust-laravel = "0.1"
 ```
 
+Members keyed by UUID or ULID take the `uuid-keys` / `ulid-keys` feature (`TEAMS_KEY_TYPE`). Teams
+handed to options, contacts and permissions as UUIDs or ULIDs take `uuid-ids` / `ulid-ids`
+(`TEAMS_PRIMARY_KEY_TYPE`):
+
+```toml
+teams-for-rust-laravel = { version = "0.1", features = ["permissions", "uuid-keys", "uuid-ids"] }
+```
+
 Your app's own `laravel-rust` driver feature (`database-postgres`, `database-mysql` or
 `database-sqlite`) completes the build; the crate's driver features are for its standalone builds,
 tests and docs.rs only.

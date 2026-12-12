@@ -1,6 +1,15 @@
 //! The PHP twin's contract fixtures: the schema, every message in both languages, the hidden
 //! context, the stored team options and the flows, matched value for value.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use common::{DIR, User, reference, user};

@@ -5,18 +5,19 @@ use laravel::model::{Column, Model, UpdateBuilder};
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TeamsError;
+use crate::key::HostKey;
 use crate::models::{Member, Team};
 use crate::roles::Role;
 use crate::scoping::TeamField;
 
-fn reference<M: Model<Key = i64>>(model: &M) -> ModelRef {
-    ModelRef::new(M::META.morph, *M::META.key.get(model))
+fn reference<M: Model<Key = HostKey>>(model: &M) -> ModelRef {
+    crate::models::host(M::META.morph, *M::META.key.get(model))
 }
 
 /// A model that joins teams (a user). Register it with
 /// [`TeamsServiceProvider::member`](crate::TeamsServiceProvider::member) so the queued-job
 /// recheck can tell whether it still exists.
-pub trait HasTeams: Model<Key = i64> + Send + Sync + 'static {
+pub trait HasTeams: Model<Key = HostKey> + Send + Sync + 'static {
     /// The soft-delete column, when the model has one: a trashed member can act in no team.
     const DELETED_AT: Option<&'static str> = None;
 

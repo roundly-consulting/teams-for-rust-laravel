@@ -25,3 +25,8 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
   `teams:members:prune`, `teams:members:expiring`, `teams:join-requests:prune`, `teams:join-requests:purge`,
   `teams:policy` and `teams:doctor`.
 - `TeamsFake` with the PHP twin's assertions; English and Slovak messages.
+- UUID and ULID host keys (`teams.key_type`): the `uuid-keys` / `ulid-keys` features type the owner,
+  member, inviter, requester and responder columns, forward to permissions' holder keys, and the boot
+  stops when `TEAMS_KEY_TYPE` names another type.
+- The `uuid-ids` / `ulid-ids` features: UUID or ULID teams own settings (options), contacts and the
+  bridge's permission scopes (forwarded as options / contacts `*-keys` and permissions `*-scope-keys`).

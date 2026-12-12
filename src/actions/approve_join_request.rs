@@ -60,9 +60,7 @@ impl ApproveJoinRequest {
                         Some(role) => role,
                         None => default_role(&team).await?,
                     };
-                    self.add_member
-                        .execute(&team, data::AddMember::new(requester, role))
-                        .await?
+                    Box::pin(self.add_member.execute(&team, data::AddMember::new(requester, role))).await?
                 }
             };
             let fresh = JoinRequest::find(request.id).await?.unwrap_or_else(|| request.clone());
@@ -76,7 +74,7 @@ impl ApproveJoinRequest {
 /// The team's default member role, else `TEAMS_DEFAULT_ROLE`.
 pub(crate) async fn default_role(team: &Team) -> Result<String, TeamsError> {
     let fallback = TeamsConfig::current().default_role();
-    if team.id.as_int().is_none() {
+    if !crate::settings::owns_sibling_rows(team) {
         return Ok(fallback);
     }
     Ok(TeamSettings::new(team).default_member_role().await?.unwrap_or(fallback))

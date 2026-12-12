@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::config::TeamsConfig;
 use crate::error::TeamsError;
-use crate::key::TeamId;
+use crate::key::{HostKey, TeamId};
 use crate::models::{Team, after, before, host, host_key, meta_map, now};
 use crate::roles::Role;
 
@@ -24,7 +24,7 @@ pub struct Member {
     /// The member's morph name.
     pub member_type: String,
     /// The member's key.
-    pub member_id: i64,
+    pub member_id: HostKey,
     /// The role key.
     pub role: Option<String>,
     /// The invite the member joined through.
@@ -190,7 +190,7 @@ impl MemberFactory {
         create!(Member {
             team: Team::factory(),
             member_type: "user",
-            member_id: 1_i64,
+            member_id: crate::key::first_host_key(),
             role: Some("member".to_owned()),
             meta: Some(Value::Array(Vec::new())),
         })

@@ -1,6 +1,15 @@
 //! `TeamsFake`: swapped in for the contract, it still performs every operation and records the
 //! successful ones for the PHP twin's assertions.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};

@@ -214,15 +214,18 @@ pub enum TeamsError {
         max_depth: i64,
     },
 
-    /// A host model whose key isn't a canonical integer: host keys are bigint only
-    /// (`TEAMS_KEY_TYPE`).
-    #[error("Only integer model keys are supported, [{0}] given.")]
+    /// A host model whose key isn't one this build stores, in a canonical spelling: an integer by
+    /// default, a UUID or ULID with the `uuid-keys` / `ulid-keys` feature (`TEAMS_KEY_TYPE`).
+    #[error("Only {kind} model keys are supported, [{0}] given.", kind = crate::key::described_host_key())]
     #[status(422)]
     UnsupportedKey(String),
 
-    /// A sibling package (options, contacts, addresses, connections, approvals, permissions)
-    /// stores its owner as a bigint column, so it can't hold a uuid or ulid team.
-    #[error("The {feature} of a team need integer team keys (TEAMS_PRIMARY_KEY_TYPE=bigint), team [{team}] given.")]
+    /// A sibling package can't hold the team's key in this build: options, contacts and the
+    /// permissions scopes store integer team keys (UUIDs / ULIDs with the `uuid-ids` /
+    /// `ulid-ids` feature), addresses and connections always integers.
+    #[error(
+        "The {feature} of a team can't hold the key of team [{team}] in this build (see TEAMS_PRIMARY_KEY_TYPE and the `uuid-ids` / `ulid-ids` features)."
+    )]
     #[status(500)]
     UnsupportedTeamKey {
         /// What was asked for (`settings`, `contacts`, …).

@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::enums::JoinRequestStatus;
 use crate::error::TeamsError;
-use crate::key::TeamId;
+use crate::key::{HostKey, TeamId};
 use crate::models::{Team, host, meta_map, now};
 
 /// A request to join a team: who asks, for which role, and how it was decided. Its morph name
@@ -23,7 +23,7 @@ pub struct JoinRequest {
     /// The requester's morph name.
     pub requester_type: String,
     /// The requester's key.
-    pub requester_id: i64,
+    pub requester_id: HostKey,
     /// The role asked for.
     pub requested_role: Option<String>,
     /// Where it stands.
@@ -36,7 +36,7 @@ pub struct JoinRequest {
     /// The responder's morph name (`None` for a lapse).
     pub responded_by_type: Option<String>,
     /// The responder's key.
-    pub responded_by_id: Option<i64>,
+    pub responded_by_id: Option<HostKey>,
     /// When it was decided.
     pub responded_at: Option<Timestamp>,
     /// When it lapses (opt-in).
@@ -132,7 +132,7 @@ impl JoinRequestFactory {
         create!(JoinRequest {
             team: Team::factory(),
             requester_type: "user",
-            requester_id: 1_i64,
+            requester_id: crate::key::first_host_key(),
             status: JoinRequestStatus::Pending,
             meta: Some(Value::Array(Vec::new())),
         })

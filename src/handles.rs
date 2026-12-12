@@ -13,7 +13,7 @@ use crate::error::TeamsError;
 use crate::helper::api;
 use crate::models::{Invite, JoinRequest, Member, Team, TeamRole};
 use crate::roles::{self, Permission, Role};
-use crate::settings::{TeamSettings, owner_ref};
+use crate::settings::{TeamSettings, integer_owner_ref, owner_ref};
 
 /// One team: `teams_for_rust_laravel::for_team(&team)`.
 #[derive(Debug, Clone)]
@@ -77,7 +77,8 @@ impl TeamHandle {
     ///
     /// # Errors
     ///
-    /// [`TeamsError::UnsupportedTeamKey`] for a uuid or ulid team.
+    /// [`TeamsError::UnsupportedTeamKey`] for a team the siblings can't key (see
+    /// [`sibling_team_key_type`](crate::sibling_team_key_type)).
     pub fn contacts(&self) -> Result<ContactBook, TeamsError> {
         Ok(ContactBook::new(owner_ref(&self.team, "contacts")?))
     }
@@ -86,18 +87,19 @@ impl TeamHandle {
     ///
     /// # Errors
     ///
-    /// [`TeamsError::UnsupportedTeamKey`] for a uuid or ulid team.
+    /// [`TeamsError::UnsupportedTeamKey`] for a UUID or ULID team: addresses stay integer-owned.
     pub fn addresses(&self) -> Result<AddressBook, TeamsError> {
-        Ok(AddressBook::new(owner_ref(&self.team, "addresses")?))
+        Ok(AddressBook::new(integer_owner_ref(&self.team, "addresses")?))
     }
 
     /// A connection from the team (connections-for-rust-laravel).
     ///
     /// # Errors
     ///
-    /// [`TeamsError::UnsupportedTeamKey`] for a uuid or ulid team.
+    /// [`TeamsError::UnsupportedTeamKey`] for a UUID or ULID team: connections stay
+    /// integer-owned.
     pub fn connections(&self) -> Result<PendingConnection, TeamsError> {
-        Ok(connections_for_rust_laravel::from(&owner_ref(
+        Ok(connections_for_rust_laravel::from(&integer_owner_ref(
             &self.team,
             "connections",
         )?))

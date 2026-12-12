@@ -254,9 +254,11 @@ impl TeamsConfig {
     ///
     /// The first value of the wrong shape, as a message naming its PHP config key.
     pub fn validate(&self) -> Result<(), String> {
-        if set(&self.key_type).unwrap_or("bigint") != "bigint" {
+        let key_type = one_of("teams.key_type", &self.key_type, "bigint", &["bigint", "uuid", "ulid"])?;
+        if key_type != crate::key::host_key_type() {
             return Err(format!(
-                "[TEAMS_KEY_TYPE] must be \"bigint\": uuid and ulid host keys are not supported by the Rust twin yet, [{}] given.",
+                "[TEAMS_KEY_TYPE] must be \"{}\", the host key type this build stores (enable the `uuid-keys` or `ulid-keys` feature for another), [{}] given.",
+                crate::key::host_key_type(),
                 self.key_type.trim()
             ));
         }
@@ -266,6 +268,13 @@ impl TeamsConfig {
             "bigint",
             &["bigint", "uuid", "ulid"],
         )?;
+        let siblings = crate::key::sibling_team_key_type();
+        if siblings != "bigint" && self.primary_key_type().as_str() != siblings {
+            return Err(format!(
+                "[TEAMS_PRIMARY_KEY_TYPE] must be \"{siblings}\", the team key type this build gives options, contacts and permissions (the `{siblings}-ids` feature), [{}] given.",
+                self.primary_key_type.trim()
+            ));
+        }
         one_of(
             "teams.roles.provider",
             &self.roles_provider,
@@ -539,12 +548,30 @@ mod tests {
         assert!(integer("k", "7", 32, 8, 128).is_err());
         assert_eq!(flag("k", "On"), Ok(true));
         assert!(flag("k", "maybe").is_err());
-        let mut config = TeamsConfig::default();
+        let mut config = TeamsConfig {
+            key_type: crate::key::host_key_type().to_owned(),
+            primary_key_type: crate::key::sibling_team_key_type().to_owned(),
+            ..TeamsConfig::default()
+        };
         assert!(config.validate().is_ok());
         config.context_deny_status = "500".to_owned();
         assert!(config.validate().is_err());
         config.context_deny_status = "403".to_owned();
-        config.key_type = "uuid".to_owned();
+        config.key_type = if crate::key::host_key_type() == "uuid" {
+            "ulid"
+        } else {
+            "uuid"
+        }
+        .to_owned();
+        assert!(config.validate().is_err(), "a key type this build doesn't store");
+        config.key_type = crate::key::host_key_type().to_owned();
+        assert!(config.validate().is_ok());
+        config.key_type = "string".to_owned();
         assert!(config.validate().is_err());
+        config.key_type = crate::key::host_key_type().to_owned();
+        if crate::key::sibling_team_key_type() != "bigint" {
+            config.primary_key_type = "bigint".to_owned();
+            assert!(config.validate().is_err(), "a team key type the siblings don't store");
+        }
     }
 }

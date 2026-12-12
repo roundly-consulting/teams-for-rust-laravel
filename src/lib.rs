@@ -79,7 +79,7 @@ pub use handles::{Invites, JoinRequests, Members, TeamHandle, TeamInvites, TeamJ
 pub use helper::{for_team, invites, join_requests, members, run_as, teams, without_context};
 pub use host::HostModels;
 pub use jobs::{clear_team_context, restore_team_context};
-pub use key::{InvalidTeamId, KeyType, TeamId};
+pub use key::{HostKey, InvalidTeamId, KeyType, TeamId, host_key_type, sibling_team_key_type};
 pub use manager::TeamsManager;
 pub use middleware::SetTeamContext;
 pub use models::{Invite, JoinRequest, Member, RoleDefinition, Team, TeamRole};

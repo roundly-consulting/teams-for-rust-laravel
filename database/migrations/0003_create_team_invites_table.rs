@@ -12,7 +12,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("code").unique();
             table.string("role");
             table.string("email").nullable().index();
-            table.nullable_morphs("invited_by");
+            crate::schema::host_morphs(table, "invited_by", true);
             table.jsonb("meta").nullable();
             table.integer("uses").unsigned().default("0");
             table.integer("max_uses").unsigned().nullable();

@@ -1,5 +1,14 @@
 //! Join requests: the policies, approval and denial, the approvals engine and housekeeping.
 
+// Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
+// `ulid-ids` builds run tests/string_keys.rs.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
+
 mod common;
 
 use approvals_for_rust_laravel::GivesApprovals;

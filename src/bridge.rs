@@ -46,7 +46,7 @@ pub(crate) fn misconfiguration() -> Option<TeamsError> {
 }
 
 fn holder(member: &ModelRef) -> Holder {
-    Holder::roles(member.clone())
+    Holder::roles(crate::models::canonical_host(member))
 }
 
 fn scope(team: &Team) -> Result<ModelRef, TeamsError> {
@@ -112,7 +112,7 @@ pub(crate) async fn member_has_permission(
 
 /// Forgets every grant and role the team's scope holds (the team is being deleted).
 pub(crate) async fn forget_team(team: &Team) -> Result<(), TeamsError> {
-    if !enabled() || team.id.as_int().is_none() {
+    if !enabled() || !crate::settings::owns_sibling_rows(team) {
         return Ok(());
     }
     permissions_for_rust_laravel::permissions()
@@ -130,7 +130,7 @@ async fn forget_membership(membership: &Member) -> Result<(), TeamsError> {
     let Some(team) = Team::find(membership.team_id.clone()).await? else {
         return Ok(());
     };
-    if team.id.as_int().is_none() {
+    if !crate::settings::owns_sibling_rows(&team) {
         return Ok(());
     }
     grants(holder(&membership.member()))

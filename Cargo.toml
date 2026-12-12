@@ -49,6 +49,26 @@ mysql = [
 ]
 ## The permissions-for-rust-laravel bridge (`TEAMS_PERMISSIONS_BRIDGE`).
 permissions = ["dep:permissions-for-rust-laravel"]
+## Members, owners, inviters and requesters keyed by UUID (`TEAMS_KEY_TYPE=uuid`) instead of an
+## integer. With the bridge on, they are the permissions holders, so permissions takes the same type.
+uuid-keys = ["permissions-for-rust-laravel?/uuid-keys"]
+## Members, owners, inviters and requesters keyed by ULID (`TEAMS_KEY_TYPE=ulid`).
+ulid-keys = ["permissions-for-rust-laravel?/ulid-keys"]
+## Teams keyed by UUID (`TEAMS_PRIMARY_KEY_TYPE=uuid`) where a team owns sibling rows: settings
+## (options), contacts and the bridge's permission scopes take the same type. Without it a UUID or
+## ULID team still works, but those features need integer teams. Addresses and connections stay
+## integer-owned: contacts keys its own address and connection rows by its integer ids.
+uuid-ids = [
+    "options-for-rust-laravel/uuid-keys",
+    "contacts-for-rust-laravel/uuid-keys",
+    "permissions-for-rust-laravel?/uuid-scope-keys",
+]
+## Teams keyed by ULID (`TEAMS_PRIMARY_KEY_TYPE=ulid`) everywhere a team owns sibling rows.
+ulid-ids = [
+    "options-for-rust-laravel/ulid-keys",
+    "contacts-for-rust-laravel/ulid-keys",
+    "permissions-for-rust-laravel?/ulid-scope-keys",
+]
 
 [package.metadata.docs.rs]
 features = ["sqlite", "permissions"]
