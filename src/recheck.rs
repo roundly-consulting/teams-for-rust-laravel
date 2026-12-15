@@ -40,7 +40,18 @@ pub(crate) async fn now() -> Result<(), TeamsError> {
     let (Some(actor), Some(keys)) = (context::actor(), context::keys()) else {
         return Ok(());
     };
-    if !crate::host::host_models().await.exists(&actor).await? {
+    let members = crate::host::host_models().await;
+    // A member type the provider never registered is a setup error, not a vanished member.
+    if !members.is_registered(&actor.kind) {
+        return Err(TeamsError::InvalidConfiguration(
+            package_toolkit_for_rust_laravel::translation::trans_with(
+                // A Rust-only line (`features.json`, no PHP twin): it names the provider call.
+                "teams::features.member_not_registered",
+                &[("type", &actor.kind)],
+            ),
+        ));
+    }
+    if !members.exists(&actor).await? {
         return Err(TeamsError::ContextActorMissing);
     }
     let teams = Team::not_trashed().filter(Team::id.is_in(keys.clone())).get().await?;

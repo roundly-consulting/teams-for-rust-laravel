@@ -1,3 +1,5 @@
 {
-    "permissions_feature_off": "teams.permissions.bridge is on (TEAMS_PERMISSIONS_BRIDGE), but the `permissions` Cargo feature of teams-for-rust-laravel is off: enable it in Cargo.toml."
+    "permissions_feature_off": "teams.permissions.bridge is on (TEAMS_PERMISSIONS_BRIDGE), but the `permissions` Cargo feature of teams-for-rust-laravel is off: enable it in Cargo.toml.",
+    "recheck_without_member": "teams.context.recheck_queued_jobs is on (TEAMS_CONTEXT_RECHECK_QUEUED_JOBS), but no member model is registered: add TeamsServiceProvider::new().member::<User>().",
+    "member_not_registered": "The team context's member type [:type] is not registered: add TeamsServiceProvider::new().member::<…>() for it."
 }

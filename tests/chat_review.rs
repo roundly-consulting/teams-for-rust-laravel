@@ -79,6 +79,41 @@ async fn pruning_also_removes_trashed_decided_requests(app: Application) -> lara
     Ok(())
 }
 
+#[laravel::test]
+async fn the_recheck_needs_a_member_model() {
+    let error = common::configure_with(
+        &[("TEAMS_CONTEXT_RECHECK_QUEUED_JOBS", "true")],
+        teams_for_rust_laravel::TeamsServiceProvider::new().scoped::<Project>(),
+    )
+    .create()
+    .boot()
+    .await
+    .err()
+    .map_or_default(|error| error.to_string());
+    assert!(error.contains("member"), "{error}");
+}
+
+fn rechecking() -> Application {
+    common::create_with(&[("TEAMS_CONTEXT_RECHECK_QUEUED_JOBS", "true")])
+}
+
+#[laravel::test(app = rechecking)]
+async fn an_unregistered_member_type_is_a_configuration_error(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let team = acme().await?;
+    teams().await?.set_current(Some(&team)).await?;
+    laravel::context::add_hidden(
+        teams_for_rust_laravel::context::ACTOR,
+        serde_json::json!({"type": "robot", "id": 1}),
+    );
+    let error = scoped::<Project>().await.err();
+    assert!(
+        matches!(error, Some(TeamsError::InvalidConfiguration(ref message)) if message.contains("robot")),
+        "{error:?}"
+    );
+    Ok(())
+}
+
 fn fails(assertion: impl FnOnce()) {
     assert!(
         catch_unwind(AssertUnwindSafe(assertion)).is_err(),

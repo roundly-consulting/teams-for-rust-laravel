@@ -46,6 +46,14 @@ impl HostModels {
             .insert(M::META.morph.to_owned(), exists::<M>);
     }
 
+    /// Whether a member model is registered under the morph name `kind`.
+    pub fn is_registered(&self, kind: &str) -> bool {
+        self.exists
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(kind)
+    }
+
     /// Whether `member` still exists. A model of an unregistered type can't be found: a context
     /// carrying one fails its recheck closed.
     ///

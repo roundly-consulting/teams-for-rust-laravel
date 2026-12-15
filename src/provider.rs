@@ -129,6 +129,14 @@ impl ServiceProvider for TeamsServiceProvider {
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
         let config = app.config().section::<TeamsConfig>().clone();
         config.validate().map_err(TeamsError::InvalidConfiguration)?;
+        // The recheck looks the context's member up through the registered member models.
+        if config.recheck_queued_jobs() && self.members.is_empty() {
+            return Err(TeamsError::InvalidConfiguration(translation::trans(
+                // A Rust-only line (`features.json`, no PHP twin): it names the provider call.
+                "teams::features.recheck_without_member",
+            ))
+            .into());
+        }
         if config.permissions_bridge() {
             boot_bridge().await?;
         }

@@ -1,3 +1,5 @@
 {
-    "permissions_feature_off": "Prepojenie teams.permissions.bridge je zapnuté (TEAMS_PERMISSIONS_BRIDGE), ale funkcia `permissions` (Cargo feature) balíka teams-for-rust-laravel je vypnutá: zapnite ju v Cargo.toml."
+    "permissions_feature_off": "Prepojenie teams.permissions.bridge je zapnuté (TEAMS_PERMISSIONS_BRIDGE), ale funkcia `permissions` (Cargo feature) balíka teams-for-rust-laravel je vypnutá: zapnite ju v Cargo.toml.",
+    "recheck_without_member": "Prepínač teams.context.recheck_queued_jobs je zapnutý (TEAMS_CONTEXT_RECHECK_QUEUED_JOBS), ale nie je zaregistrovaný žiadny model člena: pridajte TeamsServiceProvider::new().member::<User>().",
+    "member_not_registered": "Typ člena [:type] v kontexte tímu nie je zaregistrovaný: pridajte preň TeamsServiceProvider::new().member::<…>()."
 }
