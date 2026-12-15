@@ -120,3 +120,29 @@ fn fails(assertion: impl FnOnce()) {
         "the assertion passed"
     );
 }
+
+#[laravel::test(app = common::create)]
+async fn unique_in_team_ignores_trashed_rows(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let team = acme().await?;
+    let mut rocket = run_as(&team, async {
+        create!(Project {
+            name: "rocket",
+            slug: Some("rocket".to_owned()),
+            ..
+        })
+        .await
+    })
+    .await??;
+    let rule = UniqueInTeam::<Project>::new("slug").in_team(&team);
+    assert!(!rule.passes("rocket").await?);
+    run_as(&team, async {
+        laravel::model::update!(rocket {
+            deleted_at: Some(laravel::now().timestamp()),
+        })
+        .await
+    })
+    .await??;
+    assert!(rule.passes("rocket").await?, "a trashed row frees the value, as PHP");
+    Ok(())
+}

@@ -18,6 +18,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             teams_for_rust_laravel::team_scope(table, "team_id", false).cascade_on_delete();
             table.string("name").default("project");
             table.string("slug").nullable();
+            table.timestamp("deleted_at").nullable();
         })
         .await?;
     tx.schema()

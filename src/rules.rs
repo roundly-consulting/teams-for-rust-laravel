@@ -65,6 +65,10 @@ impl<M: ScopedToTeam> UniqueInTeam<M> {
             None => current_team()?,
         };
         let mut query = crate::scoping::scoped_for::<M>([team]).filter(col(self.column).eq(value));
+        // Trashed rows free the value, as PHP's rule keeps the `SoftDeletingScope`.
+        if let Some(deleted_at) = M::DELETED_AT {
+            query = query.filter(col(deleted_at).is_null());
+        }
         if let Some(ignore) = &self.ignore {
             query = query.filter(col(M::META.key.name()).ne(ignore.clone()));
         }

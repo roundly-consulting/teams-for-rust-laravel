@@ -57,11 +57,13 @@ pub struct Project {
     #[default]
     pub name: String,
     pub slug: Option<String>,
+    pub deleted_at: Option<Timestamp>,
 }
 
 impl ScopedToTeam for Project {
     type TeamKey = TeamId;
     const TEAM: laravel::model::Column<Self, TeamId> = Project::team_id;
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
 // A scoped model may also point at its team through `BelongsToTeam`: its `switch_team_to` then

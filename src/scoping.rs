@@ -93,6 +93,11 @@ pub trait ScopedToTeam: Model {
 
     /// The column holding the row's team.
     const TEAM: Column<Self, Self::TeamKey>;
+
+    /// The soft-delete column (`Some("deleted_at")` for a model that soft-deletes), so
+    /// [`UniqueInTeam`](crate::UniqueInTeam) ignores trashed rows, as PHP's `SoftDeletingScope`
+    /// does. `None` (the default): every row counts.
+    const DELETED_AT: Option<&'static str> = None;
 }
 
 /// The read root of a team-scoped model: `M`'s rows in the team(s) in context.
