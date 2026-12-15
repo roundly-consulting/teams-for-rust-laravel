@@ -122,6 +122,32 @@ fn fails(assertion: impl FnOnce()) {
 }
 
 #[laravel::test(app = common::create)]
+async fn the_fake_compares_members_by_their_canonical_key(app: Application) -> laravel::Result<()> {
+    let fake = TeamsFake::new();
+    app.swap_as(fake.clone() as Arc<dyn TeamsApi>);
+    let (owner, dave, eve) = (user("owner").await?, user("dave").await?, user("eve").await?);
+    let team = teams()
+        .await?
+        .create_team(CreateTeam::new("Acme").owner(reference(&owner)))
+        .await?;
+    let text = |id: i64| ModelRef::new("user", id.to_string());
+
+    for_team(&team).members().add(&reference(&dave), "member").await?;
+    for_team(&team).transfer_ownership_to(&text(dave.id)).await?;
+    fake.assert_ownership_transferred(&team, Some(&reference(&dave)));
+
+    let invite = for_team(&team).invites().create("member").await?;
+    invites().accept(&invite, &text(eve.id), None).await?;
+    fake.assert_invite_accepted(Some(&invite), Some(&reference(&eve)));
+
+    let bob = user("bob").await?;
+    for_team(&team).join_requests().open(&text(bob.id)).await?;
+    fake.assert_join_requested(&team, Some(&reference(&bob)));
+    fails(|| fake.assert_join_requested(&team, Some(&reference(&eve))));
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn unique_in_team_ignores_trashed_rows(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let team = acme().await?;
