@@ -6,6 +6,10 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 
 ## Unreleased
 
+### Fixed
+
+- The `teams:policy` stub imports `ModelRef` from teams-for-rust-laravel, so it compiles without a direct toolkit dependency.
+
 ### Added
 
 - Teams with owners, members, roles and permissions: the Rust twin of `teams-for-laravel` 2.4.0, on the

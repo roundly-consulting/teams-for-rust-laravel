@@ -1,6 +1,5 @@
 use laravel::auth::policy;
-use package_toolkit_for_rust_laravel::reference::ModelRef;
-use teams_for_rust_laravel::{Team, gate};
+use teams_for_rust_laravel::{ModelRef, Team, gate};
 
 use crate::models::User;
 
