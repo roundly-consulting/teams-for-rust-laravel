@@ -22,6 +22,7 @@ impl DenyJoinRequest {
         let responder_id = host_key(by)?;
         let claimed = JoinRequest::query()
             .filter(JoinRequest::id.eq(request.id))
+            .filter(JoinRequest::deleted_at.is_null())
             .filter(JoinRequest::status.eq(JoinRequestStatus::Pending))
             .filter(JoinRequest::expires_at.is_null() | JoinRequest::expires_at.gt(now()))
             .update()

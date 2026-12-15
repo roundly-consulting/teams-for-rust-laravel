@@ -9,6 +9,7 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 ### Fixed
 
 - The `teams:policy` stub imports `ModelRef` from teams-for-rust-laravel, so it compiles without a direct toolkit dependency.
+- A trashed join request can't be approved or denied (`JoinRequestNotPending`, as PHP); pruning removes trashed decided requests too.
 
 ### Added
 

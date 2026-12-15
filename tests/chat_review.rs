@@ -39,6 +39,46 @@ fn the_policy_stub_imports_only_the_teams_crate() {
     );
 }
 
+#[laravel::test(app = common::create)]
+async fn a_trashed_join_request_can_not_be_decided(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (admin, bob, carol) = (user("admin").await?, user("bob").await?, user("carol").await?);
+    let team = acme().await?;
+    let requests = for_team(&team).join_requests();
+    let mut approved = requests.open(&reference(&bob)).await?;
+    approved.trash().await?;
+    let error = requests.approve(&approved, &reference(&admin), None).await;
+    assert!(
+        matches!(error, Err(TeamsError::JoinRequestNotPending { .. })),
+        "{error:?}"
+    );
+    let mut denied = requests.open(&reference(&carol)).await?;
+    denied.trash().await?;
+    let error = requests.deny(&denied, &reference(&admin)).await;
+    assert!(
+        matches!(error, Err(TeamsError::JoinRequestNotPending { .. })),
+        "{error:?}"
+    );
+    assert!(!for_team(&team).members().has(&reference(&bob)).await?);
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn pruning_also_removes_trashed_decided_requests(app: Application) -> laravel::Result<()> {
+    let (admin, bob) = (user("admin").await?, user("bob").await?);
+    let team = acme().await?;
+    let request = for_team(&team).join_requests().open(&reference(&bob)).await?;
+    let mut denied = for_team(&team)
+        .join_requests()
+        .deny(&request, &reference(&admin))
+        .await?;
+    denied.trash().await?;
+    app.travel(40.days());
+    assert_eq!(join_requests().prune().await?, 1);
+    assert_eq!(JoinRequest::query().count().await?, 0);
+    Ok(())
+}
+
 fn fails(assertion: impl FnOnce()) {
     assert!(
         catch_unwind(AssertUnwindSafe(assertion)).is_err(),

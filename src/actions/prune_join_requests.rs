@@ -18,7 +18,8 @@ impl PruneJoinRequests {
     /// When the delete fails.
     pub async fn execute(&self) -> Result<u64, TeamsError> {
         let cutoff = before(TeamsConfig::current().join_requests_prune_after())?;
-        Ok(JoinRequest::not_trashed()
+        // Trashed rows too, as PHP's `Prunable` prunes `withTrashed()` for a soft-deleting model.
+        Ok(JoinRequest::query()
             .filter(JoinRequest::status.ne(JoinRequestStatus::Pending))
             .filter(JoinRequest::updated_at.le(cutoff))
             .delete()
