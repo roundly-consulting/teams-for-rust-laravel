@@ -301,9 +301,10 @@ compile_error!("enable one of the `ulid-ids` and `uuid-ids` features, not both")
 /// config.
 #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
 pub type HostKey = i64;
-/// A host model's key (the `ulid-keys` feature).
+/// A host model's key (the `ulid-keys` feature): bound, stored and printed lower case, as PHP's
+/// `HasUlids` writes it.
 #[cfg(feature = "ulid-keys")]
-pub type HostKey = laravel::str::Ulid;
+pub type HostKey = package_toolkit_for_rust_laravel::ulid::LowerUlid;
 /// A host model's key (the `uuid-keys` feature).
 #[cfg(feature = "uuid-keys")]
 pub type HostKey = laravel::str::Uuid;
@@ -315,9 +316,31 @@ pub(crate) fn first_host_key() -> HostKey {
     {
         1
     }
-    #[cfg(any(feature = "ulid-keys", feature = "uuid-keys"))]
+    #[cfg(feature = "uuid-keys")]
     {
         HostKey::default()
+    }
+    #[cfg(feature = "ulid-keys")]
+    {
+        laravel::str::Ulid::from(0_u128).into()
+    }
+}
+
+/// The all-zero host key (`0`, the nil UUID or ULID) a factory stores for a reference whose key
+/// this build can't hold. `LowerUlid` has no `Default`.
+#[must_use]
+pub(crate) fn zero_host_key() -> HostKey {
+    #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
+    {
+        0
+    }
+    #[cfg(feature = "uuid-keys")]
+    {
+        HostKey::default()
+    }
+    #[cfg(feature = "ulid-keys")]
+    {
+        laravel::str::Ulid::from(0_u128).into()
     }
 }
 
@@ -362,8 +385,8 @@ pub const fn sibling_team_key_type() -> &'static str {
 
 /// `key` as this build's host key, only in a canonical spelling, so one row never answers to many
 /// keys: an integer as `5` or `"5"` (never `"05"`, `"+5"` or `" 5"`), a UUID in its lowercase
-/// hyphenated form, a ULID in its 26 characters all upper case (as it is stored) or all lower case
-/// (as PHP's `HasUlids` writes it), never mixed.
+/// hyphenated form, a ULID in its 26 characters all lower case (as it is stored, PHP's `HasUlids`
+/// spelling) or all upper case (as Laravel Rust's `Str::ulid()` prints it), never mixed.
 #[must_use]
 pub(crate) fn parse_host_key(key: &RefKey) -> Option<HostKey> {
     #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
@@ -379,12 +402,10 @@ pub(crate) fn parse_host_key(key: &RefKey) -> Option<HostKey> {
     }
     #[cfg(feature = "ulid-keys")]
     {
+        // `LowerUlid` reads either case and refuses mixed case.
         match key {
-            RefKey::String(text) if *text == text.to_ascii_uppercase() || *text == text.to_ascii_lowercase() => text
-                .parse::<HostKey>()
-                .ok()
-                .filter(|id| id.to_string().eq_ignore_ascii_case(text)),
-            _ => None,
+            RefKey::String(text) => text.parse::<HostKey>().ok(),
+            RefKey::Int(_) => None,
         }
     }
 }
@@ -405,13 +426,14 @@ pub(crate) fn host_ref_key(id: &HostKey) -> RefKey {
 
 /// `team`'s key as the sibling crates store a team owner in this build ([`sibling_team_key_type`]),
 /// or `None` when they can't hold it: an integer team in the default build, a UUID team with
-/// `uuid-ids`, a ULID team (upper case, as the siblings store ULIDs) with `ulid-ids`.
+/// `uuid-ids`, a ULID team (lower case, as the siblings and the teams table store ULIDs) with
+/// `ulid-ids`.
 #[must_use]
 pub(crate) fn sibling_team_key(team: &TeamId) -> Option<RefKey> {
     match (sibling_team_key_type(), team) {
         ("bigint", TeamId::Int(id)) => Some(RefKey::Int(*id)),
         ("uuid", TeamId::Uuid(id)) => Some(RefKey::String(id.hyphenated().to_string())),
-        ("ulid", TeamId::Text(text)) if is_ulid(text) => Some(RefKey::String(text.to_ascii_uppercase())),
+        ("ulid", TeamId::Text(text)) if is_ulid(text) => Some(RefKey::String(text.to_ascii_lowercase())),
         _ => None,
     }
 }
@@ -447,10 +469,10 @@ mod tests {
     #[cfg(feature = "ulid-keys")]
     #[test]
     fn ulid_host_keys_are_canonical() {
-        let spelled = "01HZY3M5Q8V2N4K6R9T0W1X2Y3";
+        let spelled = "01hzy3m5q8v2n4k6r9t0w1x2y3";
         let parsed = parse_host_key(&RefKey::String(spelled.into()));
         assert_eq!(parsed.map(|id| id.to_string()).as_deref(), Some(spelled));
-        assert_eq!(parse_host_key(&RefKey::String(spelled.to_lowercase())), parsed);
+        assert_eq!(parse_host_key(&RefKey::String(spelled.to_uppercase())), parsed);
         assert_eq!(
             parse_host_key(&RefKey::String("01HZY3M5Q8V2N4K6R9T0W1x2y3".into())),
             None
@@ -476,7 +498,7 @@ mod tests {
             "ulid" => {
                 assert_eq!(
                     sibling_team_key(&ulid_team_key),
-                    Some(RefKey::String("01J9ZQ0V3C8Y9XG3C2W1H4T6KB".into()))
+                    Some(RefKey::String("01j9zq0v3c8y9xg3c2w1h4t6kb".into()))
                 );
                 assert_eq!((sibling_team_key(&int), sibling_team_key(&uuid_team)), (None, None));
                 assert_eq!(sibling_team_key(&TeamId::Text("abc".into())), None);

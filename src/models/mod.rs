@@ -94,7 +94,7 @@ pub(crate) fn host(kind: &str, id: HostKey) -> ModelRef {
     ModelRef::new(kind.to_owned(), crate::key::host_ref_key(&id))
 }
 
-/// `model` with its key in the stored spelling (a lower-case ULID becomes upper case), for the
+/// `model` with its key in the stored spelling (an upper-case ULID becomes lower case), for the
 /// sibling crates that accept only that spelling. A key this build can't store stays as it is.
 #[cfg_attr(not(feature = "permissions"), allow(dead_code))]
 pub(crate) fn canonical_host(model: &ModelRef) -> ModelRef {

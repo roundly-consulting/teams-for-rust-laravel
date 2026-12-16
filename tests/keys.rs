@@ -150,6 +150,18 @@ async fn uuid_keys_reach_every_team_column(app: Application) -> laravel::Result<
 #[laravel::test(app = ulid_keys)]
 async fn ulid_keys_reach_every_team_column(app: Application) -> laravel::Result<()> {
     carries_a_string_key(KeyType::Ulid).await?;
+    // Lower case, as PHP's `HasUlids` writes them: rows either side wrote match.
+    for (table, column) in [("teams", "id"), ("teams", "parent_id"), ("team_members", "team_id")] {
+        let keys: Vec<String> = laravel::db::table(table)
+            .filter(laravel::db::col(column).is_not_null())
+            .select([column])
+            .pluck(column)
+            .await?;
+        assert!(
+            !keys.is_empty() && keys.iter().all(|key| *key == key.to_ascii_lowercase()),
+            "{table}.{column}: {keys:?}"
+        );
+    }
     app.command("teams:doctor")
         .await
         .assert_error_output_contains("The team key is ulid everywhere.");

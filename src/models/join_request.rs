@@ -149,7 +149,7 @@ impl JoinRequestFactory {
     #[must_use]
     pub fn from_requester(self, requester: &ModelRef) -> Self {
         let kind = requester.kind.clone();
-        let id = crate::models::host_key(requester).unwrap_or_default();
+        let id = crate::models::host_key(requester).unwrap_or_else(|_| crate::key::zero_host_key());
         self.state(move |request, _| request.requester_type(kind.clone()).requester_id(id))
     }
 }

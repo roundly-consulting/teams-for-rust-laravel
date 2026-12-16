@@ -370,7 +370,7 @@ impl TeamFactory {
     #[must_use]
     pub fn owned_by(self, owner: &ModelRef) -> Self {
         let kind = owner.kind.clone();
-        let id = host_key(owner).unwrap_or_default();
+        let id = host_key(owner).unwrap_or_else(|_| crate::key::zero_host_key());
         self.state(move |team, _| team.owner_type(Some(kind.clone())).owner_id(Some(id)))
     }
 }

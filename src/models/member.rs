@@ -207,7 +207,7 @@ impl MemberFactory {
     #[must_use]
     pub fn of(self, member: &ModelRef) -> Self {
         let kind = member.kind.clone();
-        let id = host_key(member).unwrap_or_default();
+        let id = host_key(member).unwrap_or_else(|_| crate::key::zero_host_key());
         self.state(move |row, _| row.member_type(kind.clone()).member_id(id))
     }
 

@@ -113,7 +113,7 @@ async fn person(name: &str) -> laravel::Result<Person> {
 #[cfg(feature = "ulid-keys")]
 async fn person(name: &str) -> laravel::Result<Person> {
     create!(Person {
-        id: laravel::str::ulid(),
+        id: HostKey::from(laravel::str::ulid()),
         name: name
     })
     .await
@@ -176,22 +176,60 @@ async fn string_keyed_members_own_join_invite_and_answer(app: Application) -> la
 
 #[cfg(feature = "ulid-keys")]
 #[laravel::test(app = keyed)]
-async fn a_lower_case_ulid_names_the_same_member(app: Application) -> laravel::Result<()> {
+async fn an_upper_case_ulid_names_the_same_member(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let ada = person("ada").await?;
     let stored = ada.team_member_ref();
-    let RefKey::String(upper) = &stored.id else {
+    let RefKey::String(lower) = &stored.id else {
         return Err(laravel::abort(500));
     };
-    let lower = ModelRef::new("person", upper.to_ascii_lowercase());
+    let upper = ModelRef::new("person", lower.to_ascii_uppercase());
     let team = teams().await?.create_team(CreateTeam::new("Acme")).await?;
-    let member = for_team(&team).members().add(&lower, "member").await?;
-    assert_eq!(member.member(), stored, "stored in the canonical spelling");
+    let member = for_team(&team).members().add(&upper, "member").await?;
+    assert_eq!(member.member(), stored, "stored in the canonical (lower-case) spelling");
     assert!(team.has_member(&stored).await?);
-    assert!(team.has_member(&lower).await?);
-    let mixed = format!("{}{}", &upper[..13], upper[13..].to_ascii_lowercase());
+    assert!(team.has_member(&upper).await?);
+    let mixed = format!("{}{}", &lower[..13], lower[13..].to_ascii_uppercase());
     let refused = team.has_member(&ModelRef::new("person", mixed)).await;
     assert!(matches!(refused, Err(TeamsError::UnsupportedKey(_))), "{refused:?}");
+    Ok(())
+}
+
+/// PHP's `HasUlids` stores ULIDs lower case: every host key column holds that spelling, so rows
+/// PHP wrote match on PostgreSQL and SQLite, which compare text by case.
+#[cfg(feature = "ulid-keys")]
+#[laravel::test(app = keyed)]
+async fn ulid_host_keys_are_stored_lower_case(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let lower = |values: &[String]| values.iter().all(|value| *value == value.to_ascii_lowercase());
+    let (ada, bob) = (person("ada").await?, person("bob").await?);
+    let (ada_ref, bob_ref) = (ada.team_member_ref(), bob.team_member_ref());
+    let team = teams()
+        .await?
+        .create_team(CreateTeam::new("Acme").owner(ada_ref.clone()))
+        .await?;
+    let invite = for_team(&team)
+        .invites()
+        .create_with(CreateInvite::new("member").invited_by(ada_ref.clone()))
+        .await?;
+    invites().accept_code(&invite.code, &bob_ref, None).await?;
+    for (table, column) in [
+        ("people", "id"),
+        ("teams", "owner_id"),
+        ("team_members", "member_id"),
+        ("team_invites", "invited_by_id"),
+    ] {
+        let keys: Vec<String> = laravel::db::table(table)
+            .filter(laravel::db::col(column).is_not_null())
+            .select([column])
+            .pluck(column)
+            .await?;
+        assert!(!keys.is_empty() && lower(&keys), "{table}.{column}: {keys:?}");
+    }
+    let RefKey::String(key) = &ada_ref.id else {
+        return Err(laravel::abort(500));
+    };
+    assert_eq!(*key, key.to_ascii_lowercase(), "references print the stored spelling");
     Ok(())
 }
 
@@ -232,7 +270,8 @@ async fn teams_own_their_settings_and_contacts(app: Application) -> laravel::Res
     if sibling_team_key_type() == "bigint" {
         assert!(matches!(owner.id, RefKey::Int(_)));
     } else {
-        assert!(matches!(owner.id, RefKey::String(_)), "{owner:?}");
+        // The siblings store a ULID team owner lower case, the spelling the teams table holds.
+        assert_eq!(owner.id, RefKey::String(team.id.to_string()), "{owner:?}");
         // Contacts key their own address and connection rows by integer ids: those crates stay
         // integer-owned, so a string team can't own addresses or connections.
         assert!(matches!(handle.addresses(), Err(TeamsError::UnsupportedTeamKey { .. })));
