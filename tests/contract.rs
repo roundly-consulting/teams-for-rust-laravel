@@ -69,12 +69,7 @@ async fn the_messages_match_the_php_twin(app: Application) -> laravel::Result<()
                 "invite_expired",
                 text(TeamsError::InviteExpired { code: "Xy7pQ2".into() }),
             ),
-            (
-                "invite_email_mismatch",
-                text(TeamsError::InviteEmailMismatch {
-                    email: "jane@acme.test".into(),
-                }),
-            ),
+            ("invite_email_mismatch", text(TeamsError::InviteEmailMismatch)),
             (
                 "invite_exhausted",
                 text(TeamsError::InviteExhausted { code: "Xy7pQ2".into() }),

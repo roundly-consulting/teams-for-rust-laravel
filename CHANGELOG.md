@@ -6,6 +6,10 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 
 ## Unreleased
 
+### Changed
+
+- `TeamsError::InviteEmailMismatch` is a unit variant and its message no longer names the invited address (owner Q17; en + sk, as PHP).
+
 ### Fixed
 
 - The `teams:policy` stub imports `ModelRef` from teams-for-rust-laravel, so it compiles without a direct toolkit dependency.

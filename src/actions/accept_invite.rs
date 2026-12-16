@@ -50,7 +50,7 @@ impl AcceptInvite {
             if let Some(invited) = &current.email
                 && email.is_none_or(|given| invite_email(given) != invite_email(invited))
             {
-                return Err(TeamsError::InviteEmailMismatch { email: invited.clone() });
+                return Err(TeamsError::InviteEmailMismatch);
             }
             let team = Team::not_trashed()
                 .filter(Team::id.eq(current.team_id.clone()))

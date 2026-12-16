@@ -59,13 +59,11 @@ pub enum TeamsError {
         code: String,
     },
 
-    /// `InviteEmailMismatchException`: an email-targeted invite accepted with another email.
-    #[error("{}", trans_with("teams::errors.invite_email_mismatch", &[("email", email)]))]
+    /// `InviteEmailMismatchException`: an email-targeted invite accepted with another email. The
+    /// message never names the invited address: whoever holds the code would learn it.
+    #[error("{}", trans("teams::errors.invite_email_mismatch"))]
     #[status(403)]
-    InviteEmailMismatch {
-        /// The invited address.
-        email: String,
-    },
+    InviteEmailMismatch,
 
     /// `InviteExhaustedException`: no seat left.
     #[error("{}", trans_with("teams::errors.invite_exhausted", &[("code", code)]))]
