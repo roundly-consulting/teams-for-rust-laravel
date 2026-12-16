@@ -2,6 +2,7 @@
 //! ([`BelongsToTeam`]). Every write goes through [`teams()`](crate::teams), so a fake sees it.
 
 use laravel::model::{Column, Model, UpdateBuilder};
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TeamsError;
@@ -17,10 +18,11 @@ fn reference<M: Model<Key = HostKey>>(model: &M) -> ModelRef {
 /// A model that joins teams (a user). Register it with
 /// [`TeamsServiceProvider::member`](crate::TeamsServiceProvider::member) so the queued-job
 /// recheck can tell whether it still exists.
-pub trait HasTeams: Model<Key = HostKey> + Send + Sync + 'static {
-    /// The soft-delete column, when the model has one: a trashed member can act in no team.
-    const DELETED_AT: Option<&'static str> = None;
-
+///
+/// Its [`SoftDeletable`] impl names the soft-delete column, if any (`impl SoftDeletable for User
+/// { const DELETED_AT: Option<&'static str> = Some("deleted_at"); }`, or `impl SoftDeletable for
+/// User {}`): a trashed member acts in no team, as PHP's `SoftDeletes` scope hides it.
+pub trait HasTeams: Model<Key = HostKey> + SoftDeletable + Send + Sync + 'static {
     /// This model as a reference.
     fn team_member_ref(&self) -> ModelRef {
         reference(self)

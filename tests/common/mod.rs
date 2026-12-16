@@ -40,9 +40,9 @@ pub struct User {
     pub deleted_at: Option<Timestamp>,
 }
 
-impl HasTeams for User {
-    const DELETED_AT: Option<&'static str> = Some("deleted_at");
-}
+// The soft-delete column is declared once, on the toolkit's `SoftDeletable`: a trashed user acts
+// in no team.
+impl HasTeams for User {}
 
 impl BelongsToTeam for User {
     type TeamKey = Option<TeamId>;
@@ -68,6 +68,10 @@ pub struct Project {
 impl ScopedToTeam for Project {
     type TeamKey = TeamId;
     const TEAM: laravel::model::Column<Self, TeamId> = Project::team_id;
+}
+
+// Trashed projects free their values for `UniqueInTeam`, as PHP's rule keeps the soft-delete scope.
+impl SoftDeletable for Project {
     const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
@@ -105,6 +109,8 @@ impl ScopedToTeam for Note {
     type TeamKey = Option<TeamId>;
     const TEAM: laravel::model::Column<Self, Option<TeamId>> = Note::team_id;
 }
+
+impl SoftDeletable for Note {}
 
 pub fn provider() -> TeamsServiceProvider {
     TeamsServiceProvider::new()

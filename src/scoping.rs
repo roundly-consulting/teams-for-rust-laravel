@@ -12,7 +12,7 @@
 //!
 //! ```ignore
 //! use laravel::model::{Changes, Draft, Hooks, model};
-//! use teams_for_rust_laravel::{ScopedToTeam, TeamId, guard_delete, guard_update, stamp_team};
+//! use teams_for_rust_laravel::{ScopedToTeam, SoftDeletable, TeamId, guard_delete, guard_update, stamp_team};
 //!
 //! #[model(hooks)]
 //! pub struct Project {
@@ -25,6 +25,9 @@
 //!     type TeamKey = TeamId;
 //!     const TEAM: laravel::model::Column<Self, TeamId> = Project::team_id;
 //! }
+//!
+//! // No soft deletes; `const DELETED_AT: Option<&'static str> = Some("deleted_at");` otherwise.
+//! impl SoftDeletable for Project {}
 //!
 //! impl Hooks for Project {
 //!     async fn creating(draft: &mut Draft<Self>) -> laravel::Result<()> {
@@ -48,6 +51,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use laravel::db::{Builder, Decode, IntoExpr};
 use laravel::model::{Changes, Column, Draft, Model};
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 
 use crate::config::TeamsConfig;
 use crate::context;
@@ -87,17 +91,17 @@ impl TeamField for Option<TeamId> {
 /// A host model whose rows belong to one team. `TEAM` names the column (PHP's `TEAM_COLUMN`,
 /// `team_id` by convention). Add the column with [`team_column`](crate::team_column) and index
 /// it; `laravel teams:doctor` checks both.
-pub trait ScopedToTeam: Model {
+///
+/// Its [`SoftDeletable`] impl names the soft-delete column, if any, so
+/// [`UniqueInTeam`](crate::UniqueInTeam) ignores trashed rows, as PHP's `SoftDeletingScope` does.
+/// [`scoped`] doesn't hide them (Laravel Rust has no global scopes, and a host can't take a filter
+/// back off a builder): chain `without_trashed` for that.
+pub trait ScopedToTeam: Model + SoftDeletable {
     /// The column's Rust type.
     type TeamKey: TeamField;
 
     /// The column holding the row's team.
     const TEAM: Column<Self, Self::TeamKey>;
-
-    /// The soft-delete column (`Some("deleted_at")` for a model that soft-deletes), so
-    /// [`UniqueInTeam`](crate::UniqueInTeam) ignores trashed rows, as PHP's `SoftDeletingScope`
-    /// does. `None` (the default): every row counts.
-    const DELETED_AT: Option<&'static str> = None;
 }
 
 /// The read root of a team-scoped model: `M`'s rows in the team(s) in context.

@@ -6,7 +6,6 @@ use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use laravel::db::col;
 use package_toolkit_for_rust_laravel::database;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
@@ -76,12 +75,8 @@ impl HostModels {
 
 fn exists<M: HasTeams>(id: HostKey) -> Boxed<bool> {
     Box::pin(async move {
-        let query = database::query::<M>();
-        let query = match M::DELETED_AT {
-            Some(column) => query.filter(col(column).is_null()),
-            None => query,
-        };
-        Ok(query.find(id).await?.is_some())
+        // A trashed member no longer exists (PHP's `SoftDeletes` scope).
+        Ok(database::query_without_trashed::<M>().find(id).await?.is_some())
     })
 }
 

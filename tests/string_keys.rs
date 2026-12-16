@@ -32,6 +32,8 @@ pub struct Person {
 
 impl HasTeams for Person {}
 
+impl teams_for_rust_laravel::SoftDeletable for Person {}
+
 /// The database URL for this build's schema and team key type: PostgreSQL and MySQL keep migrated
 /// copies per database name, so each schema needs a name of its own.
 fn database(primary_key_type: &str) -> String {
