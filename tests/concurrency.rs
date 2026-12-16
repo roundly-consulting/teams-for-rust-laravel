@@ -211,19 +211,19 @@ fn job_saw(label: &str) -> Option<Vec<String>> {
 }
 
 #[laravel::test(app = common::create)]
-async fn jobs_carry_their_own_scope_or_nothing(app: Application) -> laravel::Result<()> {
+async fn jobs_never_carry_a_scope_team(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let (acme, globex) = setup().await?;
     let label = |name: &str| format!("{name}-{}", laravel::str::random(12));
     let (alone, sibling, left, right) = (label("alone"), label("sibling"), label("left"), label("right"));
 
-    // One scope at a time: its job carries its team.
+    // One scope at a time: its job still carries no team (Q39: never a `run_as` team).
     run_as(&acme, async {
         yield_now().await;
         RecordKeys { label: alone.clone() }.dispatch().await
     })
     .await??;
-    assert_eq!(job_saw(&alone), Some(vec![acme.id.to_string()]));
+    assert_eq!(job_saw(&alone), Some(Vec::new()));
 
     // A sibling dispatching while another future runs as a team: its job carries no team.
     let (_, dispatched) = tokio::join!(run_as(&globex, names_after_yield()), async {

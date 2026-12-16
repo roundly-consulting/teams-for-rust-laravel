@@ -1,5 +1,6 @@
-//! The team context in queued jobs: a job carries its dispatcher's context and nothing else,
-//! `without_context` keeps it out, and `restore_team_context` checks the member again.
+//! The team context in queued jobs: a job carries its dispatcher's own context and nothing else,
+//! never a `run_as` team; `without_context` keeps it out, and `restore_team_context` checks the
+//! member again.
 
 #![allow(missing_docs)]
 // Integer host keys and a free team key type: the `uuid-keys` / `ulid-keys` / `uuid-ids` /
@@ -112,21 +113,87 @@ fn label(name: &str) -> String {
     format!("{name}-{}", laravel::str::random(12))
 }
 
+#[derive(Queueable)]
+pub struct ReadProjectsAs {
+    pub label: String,
+    pub team: Team,
+}
+
+#[job]
+impl ReadProjectsAs {
+    async fn handle(self) -> laravel::Result<()> {
+        run_as(&self.team, record(self.label))
+            .await
+            .map_err(TeamsError::into_framework)?
+    }
+}
+
 #[laravel::test(app = common::create)]
-async fn a_job_carries_its_dispatchers_team_only(app: Application) -> laravel::Result<()> {
+async fn a_job_carries_its_dispatchers_own_context(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let (acme, _) = setup().await?;
+    teams().await?.set_current(Some(&acme)).await?;
     let inside = label("inside");
-    run_as(&acme, ReadProjects { label: inside.clone() }.dispatch()).await??;
+    ReadProjects { label: inside.clone() }.dispatch().await?;
     let (keys, names) = seen(&inside).ok_or_else(|| laravel::abort(500))?;
     assert_eq!(keys, Some(vec![acme.id.to_string()]));
     assert_eq!(names, ["rocket"]);
 
+    teams().await?.set_current(None).await?;
     let outside = label("outside");
     ReadProjects { label: outside.clone() }.dispatch().await?;
     let (keys, names) = seen(&outside).ok_or_else(|| laravel::abort(500))?;
     assert_eq!(keys, None);
     assert!(names.is_empty(), "{names:?}");
+    Ok(())
+}
+
+/// Q39: the request's hidden context is shared by all of its code, so it never holds a
+/// `run_as` team. A job dispatched inside carries an empty team set (fail closed), whatever the
+/// request's own context.
+#[laravel::test(app = common::create)]
+async fn a_job_dispatched_inside_run_as_does_not_see_the_team(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (acme, globex) = setup().await?;
+    let bare = label("bare");
+    run_as(&acme, ReadProjects { label: bare.clone() }.dispatch()).await??;
+    let (keys, names) = seen(&bare).ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(keys, Some(Vec::new()));
+    assert!(names.is_empty(), "{names:?}");
+
+    teams().await?.set_current(Some(&globex)).await?;
+    let over = label("over");
+    run_as(&acme, ReadProjects { label: over.clone() }.dispatch()).await??;
+    let (keys, names) = seen(&over).ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(keys, Some(Vec::new()));
+    assert!(names.is_empty(), "{names:?}");
+    // Outside the scope, the request's own context is back for its jobs.
+    let after = label("after");
+    ReadProjects { label: after.clone() }.dispatch().await?;
+    let (keys, names) = seen(&after).ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(keys, Some(vec![globex.id.to_string()]));
+    assert!(names.is_empty() || names == ["secret"], "{names:?}");
+    Ok(())
+}
+
+/// The host pattern: the job gets its team as data and runs as it inside `handle`.
+#[laravel::test(app = common::create)]
+async fn a_job_given_its_team_runs_as_it_in_handle(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (acme, globex) = setup().await?;
+    let given = label("given");
+    run_as(
+        &globex,
+        ReadProjectsAs {
+            label: given.clone(),
+            team: acme.clone(),
+        }
+        .dispatch(),
+    )
+    .await??;
+    let (keys, names) = seen(&given).ok_or_else(|| laravel::abort(500))?;
+    assert_eq!(keys, Some(vec![acme.id.to_string()]));
+    assert_eq!(names, ["rocket"]);
     Ok(())
 }
 

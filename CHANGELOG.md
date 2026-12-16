@@ -8,6 +8,7 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 
 ### Changed
 
+- **Security (owner Q39):** jobs never inherit a `run_as` team. The hidden context is shared by every future and task of a request, so a scope's team there could reach a job another task dispatched at that moment (a cross-tenant leak). While any scope runs, a dispatched job now carries the empty team set and scopes to nothing (inside `without_context`: no context, as before). A parity break with PHP: give the job its team as data and call `run_as` inside `handle`.
 - The owner shortcut needs a live membership and a team that is not trashed (owner Q18, as PHP's `Team::ownerCanAct`): `gate::owns`, `gate::before` and the owner ability in `gate::check` refuse an owner removed as a member and the owner of a trashed team, and `gate::check` grants nothing on a trashed team. `gate::before` and `gate::owns` are now `async` and return `Result`; the `teams:policy` stub awaits them.
 - `TeamsError::InviteEmailMismatch` is a unit variant and its message no longer names the invited address (owner Q17; en + sk, as PHP).
 

@@ -27,7 +27,9 @@
 //! - call [`stamp_team`], [`guard_update`] and [`guard_delete`] from the model's hooks, so a
 //!   row is written to, moved within and deleted from the current team only;
 //! - the context lives in hidden context values, so a job dispatched inside a request carries
-//!   it; add [`restore_team_context`] to a job to check the member again before it runs.
+//!   the request's own team; add [`restore_team_context`] to a job to check the member again
+//!   before it runs. A [`run_as`] team is never carried (a job dispatched inside scopes to
+//!   nothing): give the job its team as data and call `run_as` inside `handle`.
 
 // The manager's async blocks nest deep enough to pass rustc 1.99's default query depth.
 #![recursion_limit = "256"]

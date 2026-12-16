@@ -3,8 +3,9 @@
 //! The team keys live in Laravel Rust's **hidden** context, under the PHP twin's keys
 //! ([`KEYS`], [`MULTIPLE`], [`ACTOR`]). That is the whole queue story: the context is stored in
 //! every job dispatched while it is set and restored, in a fresh context, when the job runs, so a
-//! job runs as exactly the team(s) of the code that dispatched it, and a job dispatched without
-//! one runs without one. Hidden, so the keys never reach a log line.
+//! job runs as the request's own team(s), and a job dispatched without one runs without one. A
+//! [`run_as`](crate::run_as) team is never carried (see "Scopes" below). Hidden, so the keys
+//! never reach a log line.
 //!
 //! A context set through a membership check ([`switch_to`](crate::TeamsApi::switch_to),
 //! [`set_current_many`](crate::TeamsApi::set_current_many), the
@@ -27,11 +28,18 @@
 //! scoped reads match nothing and scoped writes are refused. Once the scopes end, the request's
 //! own context is back.
 //!
-//! Jobs: while a scope's own future is being polled, the hidden context holds that scope's team,
-//! so a job dispatched inside it carries it. Outside those polls, and whenever two scopes run at
-//! once, the hidden context holds the empty multi-team set, so a job whose dispatcher can't be
-//! told apart carries no team and scopes to nothing. Wrap work you spawn inside a scope in its
-//! own `run_as`.
+//! Jobs **never inherit a scope's team** (a deliberate break from PHP, where `runAs` jobs carry
+//! the team). The hidden context is what a dispatched job carries, and it is shared by every
+//! future and task of the request: if it held a scope's team while that scope's future was
+//! polled, a task running beside it on another thread could dispatch a job carrying the wrong
+//! team. So while any scope runs, the hidden context holds the empty multi-team set (inside a
+//! `without_context` scope's own poll: no context at all), and a job dispatched then scopes to
+//! nothing. A job that must work for a team gets the team as data and calls `run_as` inside
+//! `handle`. Wrap work you spawn inside a scope in its own `run_as`.
+//!
+//! The acting member ([`ACTOR`]) travels with the keys, so it never leaks either; the
+//! [`without_team_scope`] bypass and the permissions bridge's scopes are task-locals and never
+//! reach the hidden context.
 //!
 //! The [`without_team_scope`] bypass is a tokio task-local: per task, so it never travels into a
 //! job or a spawned task.
@@ -395,13 +403,21 @@ impl State {
             }
             return;
         }
-        let target = match self.polling.last() {
-            Some(id) if self.nested() => self
-                .live
-                .iter()
-                .find(|live| live.id == *id)
-                .map_or_else(contested, |live| live.snapshot.clone()),
-            _ => contested(),
+        // The hidden values are shared by every future and task of the context, so they never
+        // hold a scope's team: another task of the request could dispatch a job while the scope's
+        // future is polled and hand it that team (a cross-tenant leak). A job dispatched inside a
+        // scope carries the empty team set, and inside `without_context` no context at all.
+        let suspended = self.polling.last().is_some_and(|id| {
+            self.nested()
+                && self
+                    .live
+                    .iter()
+                    .any(|live| live.id == *id && live.snapshot.keys.is_none())
+        });
+        let target = if suspended {
+            ContextSnapshot::default()
+        } else {
+            contested()
         };
         if self.written.as_ref() != Some(&target) {
             write_hidden(&target);
@@ -419,7 +435,8 @@ impl Drop for Live {
     }
 }
 
-/// A scope's future: marks it polled while it runs, so a job dispatched inside carries its team.
+/// A scope's future: marks it polled while it runs, so a job dispatched inside a `without_context`
+/// scope carries no context.
 struct Polled<F> {
     work: Pin<Box<F>>,
     registry: Arc<Registry>,

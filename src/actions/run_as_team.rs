@@ -7,7 +7,8 @@ use crate::models::Team;
 use std::future::IntoFuture;
 
 /// Runs `work` as `team`, then announces the context the caller is back in, also when the work
-/// fails (PHP `RunAsTeamAction`). Jobs dispatched inside carry `team`.
+/// fails (PHP `RunAsTeamAction`). Unlike PHP, jobs dispatched inside do not carry `team`: they
+/// carry an empty team set and scope to nothing (see [`context`](crate::context)).
 ///
 /// The team is held in a scope of `work`'s own future, never in the request's shared context:
 /// futures running beside it keep theirs, and a task spawned inside doesn't inherit it (see

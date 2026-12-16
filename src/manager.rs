@@ -28,7 +28,8 @@ pub struct TeamsManager;
 
 impl TeamsManager {
     /// Runs `work` as `team`, then puts the previous context back (also when it fails, is
-    /// cancelled or panics). Jobs dispatched inside carry `team`.
+    /// cancelled or panics). Jobs dispatched inside do **not** carry `team` (they carry an empty
+    /// team set): give a job its team as data and call `run_as` inside its `handle`.
     ///
     /// # Errors
     ///
