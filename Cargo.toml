@@ -80,7 +80,7 @@ connections-for-rust-laravel = { version = "0.1", path = "../connections-for-rus
 contacts-for-rust-laravel = { version = "0.1", path = "../contacts-for-rust-laravel" }
 enums-for-rust-laravel = { version = "0.1", path = "../enums-for-rust-laravel" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-laravel-rust = { version = "0.2", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.3", default-features = false, features = ["database"] }
 options-for-rust-laravel = { version = "0.1", path = "../options-for-rust-laravel" }
 package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel", features = ["database"] }
 permissions-for-rust-laravel = { version = "0.1", path = "../permissions-for-rust-laravel", optional = true }
@@ -90,7 +90,7 @@ thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [dev-dependencies]
-laravel-rust = { version = "0.2", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.3", default-features = false, features = ["database-sqlite"] }
 testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel", features = ["schema"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 

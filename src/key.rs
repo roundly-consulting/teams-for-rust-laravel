@@ -5,7 +5,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use laravel::db::{AnyRow, Decode, Value};
+use laravel::db::{Decode, Row, Value};
 use laravel::model::{KeySource, ModelKey};
 use laravel::str::Uuid;
 use package_toolkit_for_rust_laravel::reference::RefKey;
@@ -233,7 +233,7 @@ impl laravel::url::RouteParam for TeamId {
 }
 
 impl Decode for TeamId {
-    fn decode(row: &AnyRow, index: usize) -> laravel::Result<Self> {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
         if let Ok(id) = i64::decode(row, index) {
             return Ok(Self::Int(id));
         }

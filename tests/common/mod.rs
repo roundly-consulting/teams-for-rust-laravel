@@ -12,6 +12,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{Changes, Draft, Hooks, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 use teams_for_rust_laravel::{
@@ -49,6 +50,10 @@ impl BelongsToTeam for User {
 }
 
 impl GivesApprovals for User {}
+
+impl SoftDeletable for User {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
+}
 
 #[model(table = "projects", morph = "project", hooks)]
 pub struct Project {

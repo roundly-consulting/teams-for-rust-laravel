@@ -27,7 +27,7 @@ that fails closed. The Rust twin of
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.2. Teams builds on
+Requires Rust 1.99 and Laravel Rust 0.3. Teams builds on
 [options](https://github.com/roundly-consulting/options-for-rust-laravel),
 [approvals](https://github.com/roundly-consulting/approvals-for-rust-laravel),
 [contacts](https://github.com/roundly-consulting/contacts-for-rust-laravel),

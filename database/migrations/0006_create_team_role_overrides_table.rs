@@ -1,8 +1,8 @@
 //! The `team_role_overrides` table (PHP `0006_create_team_role_overrides_table.php`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("team_role_overrides", |table| {
             table.id();

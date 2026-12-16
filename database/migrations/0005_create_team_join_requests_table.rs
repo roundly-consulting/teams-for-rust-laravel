@@ -1,8 +1,8 @@
 //! The `team_join_requests` table (PHP `0005_create_team_join_requests_table.php`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("team_join_requests", |table| {
             table.id();
