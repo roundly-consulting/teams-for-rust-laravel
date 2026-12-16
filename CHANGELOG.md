@@ -8,6 +8,7 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 
 ### Changed
 
+- The owner shortcut needs a live membership and a team that is not trashed (owner Q18, as PHP's `Team::ownerCanAct`): `gate::owns`, `gate::before` and the owner ability in `gate::check` refuse an owner removed as a member and the owner of a trashed team, and `gate::check` grants nothing on a trashed team. `gate::before` and `gate::owns` are now `async` and return `Result`; the `teams:policy` stub awaits them.
 - `TeamsError::InviteEmailMismatch` is a unit variant and its message no longer names the invited address (owner Q17; en + sk, as PHP).
 
 ### Fixed

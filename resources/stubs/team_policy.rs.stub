@@ -3,13 +3,13 @@ use teams_for_rust_laravel::{ModelRef, Team, gate};
 
 use crate::models::User;
 
-/// A team-scoped policy: the team's owner may do everything, everyone else needs the
-/// permission in the team.
+/// A team-scoped policy: the team's owner (while still a member of a live team) may do
+/// everything, everyone else needs the permission in the team.
 pub struct {{ class }};
 
 async fn allowed(user: &User, team: &Team, permission: &str) -> laravel::Result<bool> {
     let user = ModelRef::of(user);
-    if gate::before(&user, team) == Some(true) {
+    if gate::before(&user, team).await? == Some(true) {
         return Ok(true);
     }
     Ok(gate::allows(&user, team, permission).await?)

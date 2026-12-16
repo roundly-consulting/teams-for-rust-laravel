@@ -241,9 +241,9 @@ async fn the_gate_helpers_answer_per_team(app: Application) -> laravel::Result<(
     for_team(&acme).members().add(&reference(&bob), "editor").await?;
     let (owner, bob, eve) = (reference(&owner), reference(&bob), reference(&eve));
 
-    assert_eq!(gate::before(&owner, &acme), Some(true));
-    assert_eq!(gate::before(&bob, &acme), None);
-    assert!(gate::owns(&owner, &acme));
+    assert_eq!(gate::before(&owner, &acme).await?, Some(true));
+    assert_eq!(gate::before(&bob, &acme).await?, None);
+    assert!(gate::owns(&owner, &acme).await?);
     assert!(gate::allows(&bob, &acme, "posts.edit").await?);
     assert!(!gate::allows(&bob, &acme, "posts.delete").await?);
     assert!(!gate::allows(&eve, &acme, "posts.edit").await?);

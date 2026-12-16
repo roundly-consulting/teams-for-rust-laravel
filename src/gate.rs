@@ -4,7 +4,8 @@
 //! Laravel Rust has no global gate hook, so a policy asks here: [`check`] answers every ability
 //! under `TEAMS_GATE_PREFIX` (`team.posts.publish` → the member's `posts.publish` permission;
 //! `team.<TEAMS_GATE_OWNER_ABILITY>` → ownership) and returns `None` for everything else, so the
-//! policy's own methods still decide. A "no" is `None` too: it falls through, never denies.
+//! policy's own methods still decide. A "no" is `None` too: it falls through, never denies. The
+//! owner shortcut needs a live membership, and a trashed team grants nothing.
 //!
 //! ```ignore
 //! #[policy]
@@ -37,8 +38,12 @@ pub async fn check(user: &ModelRef, ability: &str, team: &Team) -> Result<Option
     let Some(permission) = ability.strip_prefix(&prefix) else {
         return Ok(None);
     };
+    // A trashed team grants nothing; the policy's own methods still decide.
+    if team.is_trashed() {
+        return Ok(None);
+    }
     let granted = if permission == config.gate_owner_ability() {
-        team.is_owned_by(user)
+        owns(user, team).await?
     } else {
         team.member_has_permission(user, permission).await?
     };
@@ -47,15 +52,27 @@ pub async fn check(user: &ModelRef, ability: &str, team: &Team) -> Result<Option
 
 /// A team policy's `before` (PHP `AbstractTeamPolicy::before`): the owner may do everything;
 /// anyone else falls through to the policy's methods.
-#[must_use]
-pub fn before(user: &ModelRef, team: &Team) -> Option<bool> {
-    owns(user, team).then_some(true)
+///
+/// # Errors
+///
+/// When the membership lookup fails.
+pub async fn before(user: &ModelRef, team: &Team) -> Result<Option<bool>, TeamsError> {
+    Ok(owns(user, team).await?.then_some(true))
 }
 
-/// Whether `user` owns `team`.
-#[must_use]
-pub fn owns(user: &ModelRef, team: &Team) -> bool {
-    team.is_owned_by(user)
+/// Whether `user` may act as `team`'s owner (PHP `Team::ownerCanAct`): the recorded owner of a
+/// team that is not trashed, still holding an active membership in it. An owner removed as a
+/// member, or the owner of a trashed team, gets nothing, as the `SetTeamContext` middleware
+/// already refuses them. [`Team::is_owned_by`] stays the stored fact.
+///
+/// # Errors
+///
+/// When the membership lookup fails.
+pub async fn owns(user: &ModelRef, team: &Team) -> Result<bool, TeamsError> {
+    if team.is_trashed() || !team.is_owned_by(user) {
+        return Ok(false);
+    }
+    team.has_active_member(user).await
 }
 
 /// Whether `user`'s role in `team` grants `permission`.
