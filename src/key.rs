@@ -301,10 +301,10 @@ compile_error!("enable one of the `ulid-ids` and `uuid-ids` features, not both")
 /// config.
 #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
 pub type HostKey = i64;
-/// A host model's key (the `ulid-keys` feature): bound, stored and printed lower case, as PHP's
-/// `HasUlids` writes it.
+/// A host model's key (the `ulid-keys` feature): the framework's `Ulid`, bound, stored and printed
+/// lower case, as PHP's `HasUlids` writes it.
 #[cfg(feature = "ulid-keys")]
-pub type HostKey = package_toolkit_for_rust_laravel::ulid::LowerUlid;
+pub type HostKey = laravel::str::Ulid;
 /// A host model's key (the `uuid-keys` feature).
 #[cfg(feature = "uuid-keys")]
 pub type HostKey = laravel::str::Uuid;
@@ -322,12 +322,12 @@ pub(crate) fn first_host_key() -> HostKey {
     }
     #[cfg(feature = "ulid-keys")]
     {
-        laravel::str::Ulid::from(0_u128).into()
+        package_toolkit_for_rust_laravel::ulid::nil()
     }
 }
 
 /// The all-zero host key (`0`, the nil UUID or ULID) a factory stores for a reference whose key
-/// this build can't hold. `LowerUlid` has no `Default`.
+/// this build can't hold. `Ulid` has no `Default`.
 #[must_use]
 pub(crate) fn zero_host_key() -> HostKey {
     #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
@@ -340,7 +340,7 @@ pub(crate) fn zero_host_key() -> HostKey {
     }
     #[cfg(feature = "ulid-keys")]
     {
-        laravel::str::Ulid::from(0_u128).into()
+        package_toolkit_for_rust_laravel::ulid::nil()
     }
 }
 
@@ -386,7 +386,7 @@ pub const fn sibling_team_key_type() -> &'static str {
 /// `key` as this build's host key, only in a canonical spelling, so one row never answers to many
 /// keys: an integer as `5` or `"5"` (never `"05"`, `"+5"` or `" 5"`), a UUID in its lowercase
 /// hyphenated form, a ULID in its 26 characters all lower case (as it is stored, PHP's `HasUlids`
-/// spelling) or all upper case (as Laravel Rust's `Str::ulid()` prints it), never mixed.
+/// spelling) or all upper case, never mixed.
 #[must_use]
 pub(crate) fn parse_host_key(key: &RefKey) -> Option<HostKey> {
     #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
@@ -402,9 +402,9 @@ pub(crate) fn parse_host_key(key: &RefKey) -> Option<HostKey> {
     }
     #[cfg(feature = "ulid-keys")]
     {
-        // `LowerUlid` reads either case and refuses mixed case.
+        // All lower or all upper case: `Ulid`'s own `FromStr` reads mixed case too.
         match key {
-            RefKey::String(text) => text.parse::<HostKey>().ok(),
+            RefKey::String(text) => package_toolkit_for_rust_laravel::ulid::parse_one_case(text),
             RefKey::Int(_) => None,
         }
     }

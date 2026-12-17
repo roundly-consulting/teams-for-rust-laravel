@@ -4,6 +4,17 @@ All notable changes to `teams-for-rust-laravel` are documented in this file. The
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Builds on Laravel Rust 0.4 (`laravel-rust = "0.4"`) and the 0.2 roundly crates.
+- **Breaking:** with `ulid-keys`, `HostKey` is the framework's `laravel::str::Ulid` (lower case, as PHP's
+  `HasUlids` stores it) instead of the toolkit's removed `LowerUlid`. Keys still read all lower or all
+  upper case; mixed case is still refused.
+- Jobs still never inherit a `run_as` team: Laravel Rust 0.4 has no per-dispatch context hook either, so the
+  fail-closed behaviour stays.
+
 ## 0.1.0 - 2026-12-16
 
 ### Changed

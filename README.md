@@ -27,7 +27,7 @@ that fails closed. The Rust twin of
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.3. Teams builds on
+Requires Rust 1.99 and Laravel Rust 0.4. Teams builds on
 [options](https://github.com/roundly-consulting/options-for-rust-laravel),
 [approvals](https://github.com/roundly-consulting/approvals-for-rust-laravel),
 [contacts](https://github.com/roundly-consulting/contacts-for-rust-laravel),
@@ -48,8 +48,8 @@ For team-scoped grants, add `permissions-for-rust-laravel` and switch on the `pe
 
 ```toml
 [dependencies]
-teams-for-rust-laravel = { version = "0.1", features = ["permissions"] }
-permissions-for-rust-laravel = "0.1"
+teams-for-rust-laravel = { version = "0.2", features = ["permissions"] }
+permissions-for-rust-laravel = "0.2"
 ```
 
 Members keyed by UUID or ULID take the `uuid-keys` / `ulid-keys` feature (`TEAMS_KEY_TYPE`). Teams
@@ -57,7 +57,7 @@ handed to options, contacts and permissions as UUIDs or ULIDs take `uuid-ids` / 
 (`TEAMS_PRIMARY_KEY_TYPE`):
 
 ```toml
-teams-for-rust-laravel = { version = "0.1", features = ["permissions", "uuid-keys", "uuid-ids"] }
+teams-for-rust-laravel = { version = "0.2", features = ["permissions", "uuid-keys", "uuid-ids"] }
 ```
 
 Your app's own `laravel-rust` driver feature (`database-postgres`, `database-mysql` or
