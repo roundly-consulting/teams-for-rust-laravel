@@ -12,7 +12,7 @@ documentation = "https://docs.rs/teams-for-rust-laravel"
 readme = "README.md"
 keywords = ["laravel", "laravel-rust", "teams", "multi-tenancy", "roles"]
 categories = ["web-programming", "database"]
-include = ["src/**", "resources/**", "Cargo.toml", "README.md", "LICENSE.md", "CHANGELOG.md"]
+include = ["src/**", "resources/**", "database/**", "build.rs", "Cargo.toml", "README.md", "LICENSE.md", "CHANGELOG.md"]
 
 [features]
 ## Standalone builds, tests and docs.rs only: a database driver for `laravel-rust`. The host's own
